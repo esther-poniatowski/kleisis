@@ -4,7 +4,8 @@
 # File: `.github/workflows/release.yml`
 #
 # Bumps the version from the conventional commit messages, creates the GitHub release with the
-# Python distributions, and attaches the tarball of the TypeScript reader `packages/registry`.
+# Python distributions, and attaches the tarball of the TypeScript reader `packages/registry`. A
+# new release then starts `publish-noarch.yml`, which publishes the conda package.
 #
 # Trigger: Manual only (workflow_dispatch) for safety.
 #
@@ -32,6 +33,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      actions: write
 
     steps:
       - name: Checkout Repository
@@ -85,5 +87,17 @@ jobs:
           npm ci
           npm pack --silent --pack-destination "$RUNNER_TEMP"
           gh release upload "$tag" "$RUNNER_TEMP"/kleisis-registry-*.tgz
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A push made with GITHUB_TOKEN starts no workflow, so a new release starts the publication
+      # explicitly, through workflow_dispatch, which GitHub admits from GITHUB_TOKEN.
+      - name: Publish the Release
+        run: |
+          if [ "$(git rev-parse HEAD)" != "${{ steps.head.outputs.before }}" ] && git tag --points-at HEAD | grep -q '^v'; then
+            gh workflow run publish-noarch.yml --ref main
+          else
+            echo "::notice title=Publication skipped::no new release, so nothing is published."
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
