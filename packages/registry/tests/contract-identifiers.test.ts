@@ -49,9 +49,9 @@ describe("contract identifier cases", () => {
   });
 
   it("splits an identifier into its parts", () => {
-    expect(parseContractIdentifier("gnomon:view.next-act@8")).toEqual({
-      namespace: "gnomon",
-      name: "view.next-act",
+    expect(parseContractIdentifier("lab:view.next-step@8")).toEqual({
+      namespace: "lab",
+      name: "view.next-step",
       version: 8,
     });
   });

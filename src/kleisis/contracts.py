@@ -15,7 +15,7 @@ PATTERN = rf"^{_WORD}:{_WORD}(?:\.{_WORD})*@[1-9][0-9]*$"
 """Pattern of a contract identifier, as the schema of the grammar publishes it.
 
 The namespace names the owner of the contract. The name holds one or more words joined by `.`,
-such as `view.next-act`, each word in lower kebab case. The version is a positive integer written
+such as `view.next-step`, each word in lower kebab case. The version is a positive integer written
 without a leading zero. The pattern holds no named group, which the regular expressions of Python
 reject, so that a validator in Python or in JavaScript reads it.
 """
@@ -31,8 +31,8 @@ class ContractIdentifier:
 
     Examples
     --------
-    >>> parse_contract_identifier("gnomon:view.next-act@8")
-    ContractIdentifier(namespace='gnomon', name='view.next-act', version=8)
+    >>> parse_contract_identifier("lab:view.next-step@8")
+    ContractIdentifier(namespace='lab', name='view.next-step', version=8)
     >>> str(ContractIdentifier("kleisis", "schema-registry", 2))
     'kleisis:schema-registry@2'
     """

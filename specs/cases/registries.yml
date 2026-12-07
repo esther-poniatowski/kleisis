@@ -34,10 +34,10 @@ cases:
   - name: dotted-contract
     document: |
       _schema: kleisis:schema-registry@2
-      schemas: {gnomon:view.next-act@8: specs/schemas/next-act.schema.yaml}
+      schemas: {lab:view.next-step@8: specs/schemas/next-step.schema.yaml}
     expect:
       version: 2
-      schemas: {gnomon:view.next-act@8: specs/schemas/next-act.schema.yaml}
+      schemas: {lab:view.next-step@8: specs/schemas/next-step.schema.yaml}
       exports: []
       resources: {}
 
