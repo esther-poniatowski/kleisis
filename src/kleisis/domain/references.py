@@ -1,4 +1,4 @@
-"""Resolve and validate the schema set loaded by Ekphrasis."""
+"""Resolve the `$ref` references of a schema set, and validate the closure that they reach."""
 
 from __future__ import annotations
 
