@@ -73,6 +73,6 @@ def test_non_string_is_rejected() -> None:
 
 def test_parts() -> None:
     """The parts of an identifier are its namespace, its name and its version."""
-    assert parse_contract_identifier("lab:view.next-step@8") == ContractIdentifier(
-        "lab", "view.next-step", 8
+    assert parse_contract_identifier("lab:example.item-list@8") == ContractIdentifier(
+        "lab", "example.item-list", 8
     )

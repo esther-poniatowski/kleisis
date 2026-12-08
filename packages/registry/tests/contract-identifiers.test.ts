@@ -49,9 +49,9 @@ describe("contract identifier cases", () => {
   });
 
   it("splits an identifier into its parts", () => {
-    expect(parseContractIdentifier("lab:view.next-step@8")).toEqual({
+    expect(parseContractIdentifier("lab:example.item-list@8")).toEqual({
       namespace: "lab",
-      name: "view.next-step",
+      name: "example.item-list",
       version: 8,
     });
   });

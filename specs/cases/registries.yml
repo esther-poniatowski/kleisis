@@ -34,10 +34,10 @@ cases:
   - name: dotted-contract
     document: |
       _schema: kleisis:schema-registry@2
-      schemas: {lab:view.next-step@8: specs/schemas/next-step.schema.yaml}
+      schemas: {lab:example.item-list@8: specs/schemas/item-list.schema.yaml}
     expect:
       version: 2
-      schemas: {lab:view.next-step@8: specs/schemas/next-step.schema.yaml}
+      schemas: {lab:example.item-list@8: specs/schemas/item-list.schema.yaml}
       exports: []
       resources: {}
 
@@ -76,8 +76,8 @@ cases:
     document: |
       _schema: kleisis:schema-registry@2
       schemas: {}
-      keywords: {x-kind: renders a field with a widget kind}
-    expect: {version: 2, schemas: {}, exports: [], resources: {}, keywords: {x-kind: renders a field with a widget kind}}
+      keywords: {x-example: marks an example field}
+    expect: {version: 2, schemas: {}, exports: [], resources: {}, keywords: {x-example: marks an example field}}
 
   # --- Legacy forms --------------------------------------------------------------------------------
 
@@ -243,21 +243,21 @@ cases:
     document: |
       _schema: kleisis:schema-registry@2
       schemas: {}
-      keywords: {kind: renders a field}
+      keywords: {example: marks a field}
     expect: {error: registry/invalid}
 
   - name: keyword-without-description
     document: |
       _schema: kleisis:schema-registry@2
       schemas: {}
-      keywords: {x-kind: ""}
+      keywords: {x-example: ""}
     expect: {error: registry/invalid}
 
   - name: keywords-not-a-mapping
     document: |
       _schema: kleisis:schema-registry@2
       schemas: {}
-      keywords: [x-kind]
+      keywords: [x-example]
     expect: {error: registry/invalid}
 
   - name: keywords-in-legacy-form
@@ -266,7 +266,7 @@ cases:
       schema_version: 2
       schemas: {}
       resources: {}
-      keywords: {x-kind: renders a field}
+      keywords: {x-example: marks a field}
     expect: {error: registry/invalid}
 
   # --- resources -----------------------------------------------------------------------------------
