@@ -53,9 +53,9 @@ def used_keywords(schema: Any) -> Iterator[tuple[str, str]]:
 
     Examples
     --------
-    >>> schema = {"x-kind": "note", "properties": {"x-name": {"x-label": "name"}}}
+    >>> schema = {"x-example": "value", "properties": {"x-name": {"x-caption": "name"}}}
     >>> list(used_keywords(schema))
-    [('x-kind', '/x-kind'), ('x-label', '/properties/x-name/x-label')]
+    [('x-example', '/x-example'), ('x-caption', '/properties/x-name/x-caption')]
     """
     yield from _walk(schema, ())
 

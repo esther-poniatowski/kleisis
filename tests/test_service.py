@@ -1049,10 +1049,10 @@ def test_a_dependency_serving_a_used_keyword_is_used(tmp_path: Path) -> None:
     """A dependency that selects no contract and serves no reference is used when an owned schema
     uses a keyword that its registry declares."""
     consumer, provider = make_resource_only(tmp_path, None)
-    _append(consumer / "specs/schemas/owned.schema.yaml", "x-kind: note\n")
+    _append(consumer / "specs/schemas/owned.schema.yaml", "x-example: value\n")
     _append(
         tmp_path / "primitives/specs/schema-registry.yml",
-        'keywords:\n  x-kind: "renders a field with a widget kind"\n',
+        'keywords:\n  x-example: "marks an example field"\n',
     )
 
     SchemaClosureService(CONFIG, source_provider=provider).materialize(consumer)
@@ -1062,7 +1062,7 @@ def test_a_dependency_declaring_only_unused_keywords_fails(tmp_path: Path) -> No
     consumer, provider = make_resource_only(tmp_path, None)
     _append(
         tmp_path / "primitives/specs/schema-registry.yml",
-        'keywords:\n  x-kind: "renders a field with a widget kind"\n',
+        'keywords:\n  x-example: "marks an example field"\n',
     )
 
     with pytest.raises(RegistryError, match="no owned schema uses its keywords"):
@@ -1196,24 +1196,24 @@ def _append(path: Path, text: str) -> None:
 def test_a_keyword_declared_by_the_configuration_enters_the_registry(tmp_path: Path) -> None:
     consumer, provider = make_two_sources(tmp_path, NOTE)
     owned = consumer / "specs/schemas/owned.schema.yaml"
-    _append(owned, "x-kind: note\n")
-    _append(consumer / "kleisis.yml", 'keywords:\n  x-kind: "renders a field with a widget kind"\n')
+    _append(owned, "x-example: value\n")
+    _append(consumer / "kleisis.yml", 'keywords:\n  x-example: "marks an example field"\n')
 
     SchemaClosureService(CONFIG, source_provider=provider).materialize(consumer)
 
     text = (consumer / "specs/schema-registry.yml").read_text(encoding="utf-8")
-    assert text.endswith('keywords:\n  "x-kind": "renders a field with a widget kind"\n')
+    assert text.endswith('keywords:\n  "x-example": "marks an example field"\n')
     assert load_registry(consumer / "specs/schema-registry.yml").keywords == {
-        "x-kind": "renders a field with a widget kind"
+        "x-example": "marks an example field"
     }
 
 
 def test_a_keyword_declared_by_a_dependency_admits_its_use(tmp_path: Path) -> None:
     consumer, provider = make_two_sources(tmp_path, NOTE)
-    _append(consumer / "specs/schemas/owned.schema.yaml", "x-kind: note\n")
+    _append(consumer / "specs/schemas/owned.schema.yaml", "x-example: value\n")
     _append(
         tmp_path / "primitives/specs/schema-registry.yml",
-        'keywords:\n  x-kind: "renders a field with a widget kind"\n',
+        'keywords:\n  x-example: "marks an example field"\n',
     )
 
     SchemaClosureService(CONFIG, source_provider=provider).materialize(consumer)
@@ -1226,12 +1226,12 @@ def test_an_undeclared_keyword_is_reported_and_a_property_name_is_not(tmp_path: 
     consumer, provider = make_two_sources(tmp_path, NOTE)
     _append(
         consumer / "specs/schemas/owned.schema.yaml",
-        "x-kind: note\n$defs:\n  label:\n    properties:\n      x-name: {x-widget: text}\n",
+        "x-example: value\n$defs:\n  label:\n    properties:\n      x-name: {x-widget: text}\n",
     )
 
-    with pytest.raises(RegistryError, match="x-kind, x-widget") as caught:
+    with pytest.raises(RegistryError, match="x-example, x-widget") as caught:
         SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
     assert [finding.locus for finding in caught.value.findings] == [
-        "/x-kind",
+        "/x-example",
         "/$defs/label/properties/x-name/x-widget",
     ]

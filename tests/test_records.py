@@ -209,7 +209,7 @@ dependencies:
       kind: git
       repository: https://example.invalid/shared.git
       commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      archive_roots: [utils/schemas, specs/schema-registry.yml]
+      archive_roots: [tools/schemas, specs/schema-registry.yml]
 """,
             "path order",
         ),
@@ -365,9 +365,9 @@ def test_a_child_project_declares_its_registry(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("keywords", "locus"),
     [
-        ('  kind: "a keyword without its prefix"\n', "/keywords/kind"),
-        ("  x-Kind: a keyword in capitals\n", "/keywords/x-Kind"),
-        ('  x-kind: ""\n', "/keywords/x-kind"),
+        ('  example: "a keyword without its prefix"\n', "/keywords/example"),
+        ("  x-Example: a keyword in capitals\n", "/keywords/x-Example"),
+        ('  x-example: ""\n', "/keywords/x-example"),
     ],
 )
 def test_a_keyword_declaration_is_checked(tmp_path: Path, keywords: str, locus: str) -> None:
@@ -380,9 +380,9 @@ def test_a_keyword_declaration_is_checked(tmp_path: Path, keywords: str, locus: 
     ("body", "locus", "label"),
     [
         (
-            "keywords:\n  x-identifier: {meaning: a mapping}\n",
-            "/keywords/x-identifier",
-            "keyword x-identifier",
+            "keywords:\n  x-sample: {meaning: a mapping}\n",
+            "/keywords/x-sample",
+            "keyword x-sample",
         ),
         (
             "keywords:\n  x-a/b: slashed\n  x-c~d: tilded\n",
@@ -417,11 +417,11 @@ def test_a_key_holding_a_tilde_escapes_in_the_locus(tmp_path: Path) -> None:
 
 
 def test_a_path_names_the_key_that_declares_it() -> None:
-    place = KeyPath(("keywords", "x-identifier", "path"))
+    place = KeyPath(("keywords", "x-sample", "path"))
 
-    with pytest.raises(RecordError, match="keywords.x-identifier.path must stay") as caught:
+    with pytest.raises(RecordError, match="keywords.x-sample.path must stay") as caught:
         safe_relative_path("../outside", place)
-    assert caught.value.findings[0].locus == "/keywords/x-identifier/path"
+    assert caught.value.findings[0].locus == "/keywords/x-sample/path"
 
 
 def test_a_configuration_that_is_no_mapping_concerns_the_whole_file(tmp_path: Path) -> None:

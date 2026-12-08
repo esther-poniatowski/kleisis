@@ -370,8 +370,10 @@ SCENARIOS: dict[str, tuple[Scenario, list[str]]] = {
         [f"kleisis|keyword/duplicate|{RECORD}|/dependencies|primitives:x-shared"],
     ),
     "keyword/undeclared": (
-        owned_tree({"owned.schema.yaml": concrete_schema("consumer:owned@1") + "x-kind: note\n"}),
-        [f"kleisis|keyword/undeclared|{OWNED}|/x-kind"],
+        owned_tree(
+            {"owned.schema.yaml": concrete_schema("consumer:owned@1") + "x-example: value\n"}
+        ),
+        [f"kleisis|keyword/undeclared|{OWNED}|/x-example"],
     ),
     "contract/binding-mismatch": (
         two_sources(NOTE, primitives_contract_renamed),
@@ -826,9 +828,9 @@ def test_key_paths_become_json_pointers() -> None:
     ("path", "locus", "label"),
     [
         (
-            KeyPath() / "keywords" / "x-identifier",
-            "/keywords/x-identifier",
-            "keywords.x-identifier",
+            KeyPath() / "keywords" / "x-sample",
+            "/keywords/x-sample",
+            "keywords.x-sample",
         ),
         (KeyPath() / "schemas" / "a/b", "/schemas/a~1b", 'schemas["a/b"]'),
         (KeyPath() / "schemas" / "c~d", "/schemas/c~0d", 'schemas["c~d"]'),
@@ -845,8 +847,8 @@ def test_a_key_path_gives_the_locus_and_the_label(path: KeyPath, locus: str, lab
 
 
 def test_segments_convert_as_the_examples_of_the_profile() -> None:
-    assert KeyPath(("relations", 2, "target")).pointer == "/relations/2/target"
-    assert pointer("relations", 2, "target") == "/relations/2/target"
+    assert KeyPath(("entries", 2, "value")).pointer == "/entries/2/value"
+    assert pointer("entries", 2, "value") == "/entries/2/value"
     assert pointer("a/b") == "/a~1b"
     assert pointer("c~1d") == "/c~01d"
     assert pointer("") == "/"
