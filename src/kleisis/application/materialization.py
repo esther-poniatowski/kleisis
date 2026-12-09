@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 
 from kleisis.application.ports import SourceProvider
+from kleisis.domain.documents import load_document
 from kleisis.domain.models import (
     ArtifactSource,
     Dependency,
@@ -16,7 +17,6 @@ from kleisis.domain.models import (
     ResourceRecord,
     resolve_inside,
 )
-from kleisis.domain.documents import load_document
 from kleisis.domain.references import SchemaSource, root_identifier, source_closure
 from kleisis.domain.registry import binding_locus, load_registry, schema_identifier
 from kleisis.errors import RegistryError
@@ -105,8 +105,9 @@ def acquire_dependency(
 
     A dependency that selects no contract supplies only resources, so its registry must be of
     version 2 or later. A selected resource must be mapped by that registry to a file of the
-    source that declares its ``$id``; the file enters the entrypoints, as a contract does. A failure of the declaration in the record is raised without subject,
-    for the caller to name the record.
+    source that declares its ``$id``; the file enters the entrypoints, as a contract does. A
+    failure of the declaration in the record is raised without subject, for the caller to name
+    the record.
     """
     dependency = record.dependencies[dependency_index]
     source_root = work_root / dependency.id

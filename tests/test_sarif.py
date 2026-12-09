@@ -428,10 +428,7 @@ SCENARIOS: dict[str, tuple[Scenario, list[str]]] = {
     ),
     "resource/unprovided": (
         two_sources(NOTE, shared_resource_unprovided),
-        [
-            f"kleisis|resource/unprovided|{RECORD}|/dependencies"
-            "|https://shared.example/absent"
-        ],
+        [f"kleisis|resource/unprovided|{RECORD}|/dependencies|https://shared.example/absent"],
     ),
     "dependency/no-resources": (
         resource_only(LABEL, marker="schema_version: 1"),

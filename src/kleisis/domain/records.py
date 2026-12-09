@@ -16,7 +16,6 @@ import yaml
 from kleisis.contracts import is_contract_identifier
 from kleisis.domain.documents import load_document
 from kleisis.domain.keywords import KEYWORD
-from kleisis.domain.references import is_absolute_uri
 from kleisis.domain.models import (
     DEFAULT_BINDING,
     DEFAULT_SCHEMA_SUFFIXES,
@@ -32,6 +31,7 @@ from kleisis.domain.models import (
     SchemaConvention,
     safe_relative_path,
 )
+from kleisis.domain.references import is_absolute_uri
 from kleisis.errors import RecordError
 from kleisis.findings import CONTRACT_IDENTIFIER, RECORD_UNREADABLE, KeyPath, Rule, pointer
 
