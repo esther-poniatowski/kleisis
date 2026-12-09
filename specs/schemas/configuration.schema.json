@@ -156,6 +156,15 @@
               "$ref": "https://github.com/esther-poniatowski/kleisis/specs/schemas/contract-identifier.schema.json"
             }
           },
+          "resources": {
+            "description": "the absolute $id of each resource of the registry of the source, materialized with its closure although no owned schema references it",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+            }
+          },
           "binding": {
             "$ref": "#/$defs/binding"
           }

@@ -38,7 +38,7 @@ A materialization run constructs a complete candidate before it changes the cons
 1. The consumer revision fixes owned schemas and child checkout states, while the configuration fixes external states and declares all paths.
 2. Each source provider acquires its declared state in an isolated stage. The materialization command stages in the state folder, as `<state>/stage-<random>/`, so that publication moves the candidate by renames below the root. The check and validation commands write nothing in the repository, so they stage in the system temporary folder.
 3. Each selected registry entry must match the schema-binding path `<binding>.const` of its target, where the dependency entry names the binding, `_schema` by default.
-4. The resolver closes the selected contracts across the acquired sources, and the materializer copies each reached file under the directory of its dependency.
+4. The resolver closes the selected contracts and the selected resources across the acquired sources, and the materializer copies each reached file under the directory of its dependency.
 5. The resolver closes the owned schemas in a copy of the candidate repository. A file reached in a dependency source is not yet materialized, so the materializer adds it and the resolver closes again.
 6. The local registry combines owned contracts with selected external contracts, and maps each absolute `$id` of the candidate to its file.
 7. The composite registry imports only explicit child exports and child `resources` entries, after checking shared bytes.
@@ -74,7 +74,9 @@ Every generated registry must satisfy these invariants:
 - every export names an owned schema;
 - no materialized dependency enters the export set;
 - every child dependency is available in the parent registry;
-- every dependency that selects no contract has a registry in the current format or the legacy `schema_version: 2`, and the closure reaches at least one of its resources;
+- every resource that a dependency selects is a key of the `resources` map of its registry, whose file declares that `$id`;
+- every dependency that selects no contract has a registry in the current format or the legacy `schema_version: 2`;
+- the closure reaches at least one resource of each dependency that selects neither a contract nor a resource;
 - no file of an export closure and no materialized file holds a vault-rooted `$ref`;
 - each shared contract has identical bytes in the parent and child closures;
 - every `resources` key is an absolute `$id` declared at the root of its target file;

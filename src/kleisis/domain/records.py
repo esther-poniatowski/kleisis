@@ -16,6 +16,7 @@ import yaml
 from kleisis.contracts import is_contract_identifier
 from kleisis.domain.documents import load_document
 from kleisis.domain.keywords import KEYWORD
+from kleisis.domain.references import is_absolute_uri
 from kleisis.domain.models import (
     DEFAULT_BINDING,
     DEFAULT_SCHEMA_SUFFIXES,
@@ -103,6 +104,14 @@ def _contract(value: object, place: KeyPath) -> str:
             f"{text!r} is no contract identifier: write <namespace>:<name>@<version>",
             rule=CONTRACT_IDENTIFIER,
         )
+    return text
+
+
+def _absolute_uri(value: object, place: KeyPath) -> str:
+    """Return the absolute ``$id`` of a selected resource, or raise."""
+    text = _nonempty_string(value, place)
+    if not is_absolute_uri(text):
+        raise _invalid(place, f"{text!r} is no absolute $id: write a URI with a scheme")
     return text
 
 
@@ -213,7 +222,11 @@ def _resource_record(raw: object) -> ResourceRecord:
     for index, item in enumerate(_sequence(root.get("dependencies"), dependencies_place)):
         place = dependencies_place / index
         raw_dependency = _mapping(item, place)
-        _keys(raw_dependency, {"id", "source", "registry", "contracts", "binding"}, place)
+        _keys(
+            raw_dependency,
+            {"id", "source", "registry", "contracts", "resources", "binding"},
+            place,
+        )
         dependency_id = _nonempty_string(raw_dependency.get("id"), place / "id")
         if not _DEPENDENCY_ID.fullmatch(dependency_id):
             raise _invalid(place / "id", "must be lower kebab-case")
@@ -285,6 +298,15 @@ def _resource_record(raw: object) -> ResourceRecord:
         )
         if len(contracts) != len(set(contracts)):
             raise _invalid(contracts_place, "must be unique")
+        resources_place = place / "resources"
+        resources = tuple(
+            _absolute_uri(uri, resources_place / uri_index)
+            for uri_index, uri in enumerate(
+                _sequence(raw_dependency.get("resources"), resources_place)
+            )
+        )
+        if len(resources) != len(set(resources)):
+            raise _invalid(resources_place, "must be unique")
         dependencies.append(
             Dependency(
                 id=dependency_id,
@@ -292,6 +314,7 @@ def _resource_record(raw: object) -> ResourceRecord:
                 registry=safe_relative_path(raw_dependency.get("registry"), place / "registry"),
                 contracts=contracts,
                 binding=_binding(raw_dependency.get("binding", DEFAULT_BINDING), place / "binding"),
+                resources=resources,
             )
         )
 

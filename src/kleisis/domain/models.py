@@ -123,9 +123,12 @@ Source = GitSource | ArtifactSource
 
 @dataclass(frozen=True)
 class Dependency:
-    """One exact external source, with its selected contracts.
+    """One exact external source, with its selected contracts and resources.
 
-    A dependency with no contract supplies only the ``resources`` map of its registry.
+    A selected resource is an absolute ``$id`` of the ``resources`` map of the registry of the
+    source; it is materialized with its closure, as a selected contract is, although no owned
+    schema references it. A dependency with no selection supplies only the ``resources`` map of
+    its registry, to the absolute references of the closure.
     """
 
     id: str
@@ -133,6 +136,7 @@ class Dependency:
     registry: PurePosixPath
     contracts: tuple[str, ...]
     binding: str = DEFAULT_BINDING
+    resources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

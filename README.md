@@ -97,6 +97,19 @@ A dependency may select no contract, by an empty or absent `contracts` list. Suc
     registry: specs/schema-registry.yml
 ```
 
+A dependency also selects resources by their absolute `$id`, under its optional list `resources`. Kleisis materializes each selected resource with its closure, as it materializes a selected contract, although no owned schema references it. Each selected `$id` must be a key of the `resources` map of the registry of the dependency, and its file must declare that `$id`. A consumer selects resources this way when it loads schemas from a folder without referencing them, as Anagraphe loads index types. The dependency below selects one such schema:
+
+```yaml
+  - id: anagraphe
+    source:
+      kind: git
+      repository: https://github.com/esther-poniatowski/anagraphe.git
+      commit: 0123456789abcdef0123456789abcdef01234567
+    registry: specs/schema-registry.yml
+    resources:
+      - https://github.com/esther-poniatowski/anagraphe/schemas/index-types/base.schema.yaml
+```
+
 A vault-rooted `$ref`, which starts with `/`, is resolved by Ekphrasis from the root of the consumer vault, not from the root of the source of its file. Therefore, no file of an export closure and no materialized file may hold a vault-rooted `$ref`. An export closure holds the files reached from the exports and from the owned files mapped by `resources`. A reference across sources uses an absolute `$id` instead. A vault-rooted `$ref` stays admitted in an owned file outside every export closure.
 
 Tar archives contribute regular files and directories only. A link with a valid member path is omitted, while an invalid member path still invalidates the archive. Retained ZIP artifacts reject symbolic links. Therefore, a selected registry or schema supplied only through a link remains absent and fails validation.
@@ -177,7 +190,13 @@ No command fetches a URI. Each command fails, naming the URI and the referring f
 - no file of the referring source and no declared dependency maps an absolute `$ref`;
 - two dependencies map one absolute `$ref` to different bytes.
 
-Each command also fails, naming the dependency, when a dependency selects no contract and either its registry is a legacy registry of `schema_version: 1` or no reference of the closure reaches any of its resources. Finally, each command fails, naming the file and the reference, when a file of an export closure or a materialized file holds a vault-rooted `$ref`.
+Each command also fails, naming the dependency or the URI, in these cases:
+
+- the registry of a dependency maps no file to a selected resource, or maps a file that declares another `$id`;
+- a dependency selects no contract, and its registry is a legacy registry of `schema_version: 1`;
+- a dependency selects no contract and no resource, and no reference of the closure reaches any of its resources.
+
+Finally, each command fails, naming the file and the reference, when a file of an export closure or a materialized file holds a vault-rooted `$ref`.
 
 These commands validate the closure through Kleisis's resolver. The separate consumer qualification gate must still prove that the released Ekphrasis bundle loads every exported schema.
 

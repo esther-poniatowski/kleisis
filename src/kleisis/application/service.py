@@ -466,13 +466,14 @@ class SchemaClosureService:
         materialized: list[MaterializedDependency],
         used: frozenset[str],
     ) -> None:
-        """Fail when a dependency that selects no contract serves no reference and declares no
-        keyword that an owned schema uses."""
+        """Fail when a dependency that selects neither a contract nor a resource serves no
+        reference and declares no keyword that an owned schema uses."""
         for item, result in zip(acquired, materialized, strict=True):
             if item.dependency.contracts or result.files or used & set(item.keywords):
                 continue
             raise RegistryError(
-                f"dependency {item.dependency.id} selects no contract, no reference of the "
+                f"dependency {item.dependency.id} selects no contract and no resource, no "
+                "reference of the "
                 "closure reaches its resources, and no owned schema uses its keywords; remove the "
                 "unused dependency",
                 rule=DEPENDENCY_UNUSED,

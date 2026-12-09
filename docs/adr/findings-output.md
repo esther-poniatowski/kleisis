@@ -39,6 +39,7 @@ Each kind of failure has one stable `ruleId` of the form `<area>/<kind>`. The ca
 | `contract/unexported` | the owned schema | `/properties/_schema/const` | — |
 | `contract/unowned-export` | the record | `/exports` | the identifier |
 | `contract/unprovided` | the record | `/dependencies` | the identifier |
+| `resource/unprovided` | the record | `/dependencies` | the URI |
 | `dependency/no-resources`, `dependency/unused` | the record | `/dependencies` | the dependency |
 | `reference/unmapped`, `reference/conflicting-bytes`, `reference/leaves-source`, `reference/vault-rooted`, `reference/target-absent`, `reference/unresolved`, `reference/chain-too-long` | the file holding the `$ref` | `link:<$ref as written>` | — |
 | `reference/identifier-mismatch` | the mapped file | `/$id` | the URI |

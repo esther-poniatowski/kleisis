@@ -223,6 +223,15 @@ def shared_contract_unprovided(tests: Path, consumer: Path) -> None:
     )
 
 
+def shared_resource_unprovided(tests: Path, consumer: Path) -> None:
+    del tests
+    replace_in(
+        consumer / "kleisis.yml",
+        "contracts: [shared:main@1]",
+        "contracts: [shared:main@1]\n    resources: [https://shared.example/absent]",
+    )
+
+
 def note_mapped_twice(tests: Path, consumer: Path) -> None:
     del consumer
     write_tree(
@@ -416,6 +425,13 @@ SCENARIOS: dict[str, tuple[Scenario, list[str]]] = {
     "contract/unprovided": (
         two_sources(NOTE, shared_contract_unprovided),
         [f"kleisis|contract/unprovided|{RECORD}|/dependencies|shared:absent@1"],
+    ),
+    "resource/unprovided": (
+        two_sources(NOTE, shared_resource_unprovided),
+        [
+            f"kleisis|resource/unprovided|{RECORD}|/dependencies"
+            "|https://shared.example/absent"
+        ],
     ),
     "dependency/no-resources": (
         resource_only(LABEL, marker="schema_version: 1"),

@@ -16,13 +16,16 @@ from kleisis.domain.models import (
     ResourceRecord,
     resolve_inside,
 )
-from kleisis.domain.references import SchemaSource, source_closure
+from kleisis.domain.documents import load_document
+from kleisis.domain.references import SchemaSource, root_identifier, source_closure
 from kleisis.domain.registry import binding_locus, load_registry, schema_identifier
 from kleisis.errors import RegistryError
 from kleisis.findings import (
     CONTRACT_BINDING_MISMATCH,
     CONTRACT_UNPROVIDED,
     DEPENDENCY_NO_RESOURCES,
+    REFERENCE_IDENTIFIER_MISMATCH,
+    RESOURCE_UNPROVIDED,
     Finding,
     pointer,
 )
@@ -97,10 +100,12 @@ def acquire_dependency(
     dependency_index: int,
     work_root: Path,
 ) -> AcquiredDependency:
-    """Acquire one exact source and check its registry and selected contract bindings.
+    """Acquire one exact source and check its registry, its selected contract bindings and its
+    selected resources.
 
     A dependency that selects no contract supplies only resources, so its registry must be of
-    version 2 or later. A failure of the declaration in the record is raised without subject,
+    version 2 or later. A selected resource must be mapped by that registry to a file of the
+    source that declares its ``$id``; the file enters the entrypoints, as a contract does. A failure of the declaration in the record is raised without subject,
     for the caller to name the record.
     """
     dependency = record.dependencies[dependency_index]
@@ -167,15 +172,48 @@ def acquire_dependency(
         )
         for uri, target in source_registry.resources.items()
     }
+    selected = _selected_resources(dependency, resources)
     return AcquiredDependency(
         dependency=dependency,
         source=SchemaSource(name=dependency.id, root=source_root, resources=resources),
         contracts={
             identifier: source_registry.schemas[identifier] for identifier in dependency.contracts
         },
-        entrypoints=entrypoints,
+        entrypoints=entrypoints + selected,
         keywords=source_registry.keywords,
     )
+
+
+def _selected_resources(dependency: Dependency, resources: dict[str, Path]) -> tuple[Path, ...]:
+    """Return the file of each selected resource, which must exist and declare its ``$id``."""
+    unprovided = [
+        uri for uri in dependency.resources if uri not in resources or not resources[uri].is_file()
+    ]
+    if unprovided:
+        raise RegistryError(
+            f"dependency {dependency.id} does not provide selected resources: "
+            f"{', '.join(unprovided)}",
+            findings=[
+                Finding(
+                    rule=RESOURCE_UNPROVIDED,
+                    message=f"dependency {dependency.id} does not provide {uri}",
+                    locus=pointer("dependencies"),
+                    discriminator=uri,
+                )
+                for uri in unprovided
+            ],
+        )
+    for uri in dependency.resources:
+        declared = root_identifier(load_document(resources[uri]))
+        if declared != uri:
+            raise RegistryError(
+                f"dependency {dependency.id} maps the resource {uri} to a file declaring "
+                f"{declared!r}",
+                rule=REFERENCE_IDENTIFIER_MISMATCH,
+                subject=resources[uri],
+                locus=pointer("$id"),
+            )
+    return tuple(resources[uri] for uri in dependency.resources)
 
 
 def materialize_dependencies(

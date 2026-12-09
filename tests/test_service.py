@@ -1040,8 +1040,55 @@ def test_unused_resource_only_dependency_fails(tmp_path: Path) -> None:
     consumer, provider = make_resource_only(tmp_path, None)
 
     with pytest.raises(
-        RegistryError, match="dependency primitives selects no contract, no reference"
+        RegistryError, match="dependency primitives selects no contract and no resource"
     ):
+        SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
+
+
+def _select_resources(consumer: Path, uris: str) -> None:
+    """Make the dependency ``primitives`` of a consumer select the given resources."""
+    _append(consumer / "kleisis.yml", f"    resources: {uris}\n")
+
+
+def test_a_selected_resource_is_materialized_without_a_reference(tmp_path: Path) -> None:
+    """A resource selected by its $id is materialized with its closure, and the registry maps it,
+    although no owned schema references it."""
+    consumer, provider = make_resource_only(tmp_path, None)
+    _select_resources(consumer, f"[{LABEL}]")
+    service = SchemaClosureService(CONFIG, source_provider=provider)
+
+    service.materialize(consumer)
+
+    resources = consumer / ".kleisis/resources"
+    assert sorted(
+        path.relative_to(resources).as_posix() for path in resources.rglob("*.schema.yaml")
+    ) == ["primitives/schemas/label.schema.yaml", "primitives/schemas/text.schema.yaml"]
+    registry = load_registry(consumer / "specs/schema-registry.yml")
+    assert {uri: path.as_posix() for uri, path in registry.resources.items()} == {
+        LABEL: ".kleisis/resources/primitives/schemas/label.schema.yaml"
+    }
+    service.check(consumer)
+
+
+def test_a_selected_resource_absent_from_the_registry_fails(tmp_path: Path) -> None:
+    """A selected $id that the registry of the source does not map is reported by its URI."""
+    consumer, provider = make_resource_only(tmp_path, None)
+    _select_resources(consumer, "[https://primitives.example/absent]")
+
+    with pytest.raises(RegistryError) as raised:
+        SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
+    assert "does not provide selected resources: https://primitives.example/absent" in str(
+        raised.value
+    )
+    assert [finding.rule.id for finding in raised.value.findings] == ["resource/unprovided"]
+
+
+def test_a_selected_resource_must_be_an_absolute_identifier(tmp_path: Path) -> None:
+    """A selected resource is named by an absolute $id, never by a path."""
+    consumer, provider = make_resource_only(tmp_path, None)
+    _select_resources(consumer, "[schemas/label.schema.yaml]")
+
+    with pytest.raises(RecordError, match="is no absolute \\$id"):
         SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
 
 

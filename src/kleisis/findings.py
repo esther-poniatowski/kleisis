@@ -74,12 +74,17 @@ KEYWORD_UNDECLARED = Rule(
     "An owned schema uses an `x-` keyword declared neither by the configuration nor by a "
     "dependency.",
 )
+RESOURCE_UNPROVIDED = Rule(
+    "resource/unprovided",
+    "A dependency registry does not map a selected resource to a file of the source.",
+)
 DEPENDENCY_NO_RESOURCES = Rule(
     "dependency/no-resources",
     "A dependency that selects no contract has a registry without resources.",
 )
 DEPENDENCY_UNUSED = Rule(
-    "dependency/unused", "A dependency that selects no contract serves no reference."
+    "dependency/unused",
+    "A dependency that selects neither a contract nor a resource serves no reference.",
 )
 REFERENCE_UNMAPPED = Rule(
     "reference/unmapped", "Neither the source nor a declared dependency maps an absolute `$ref`."
@@ -139,6 +144,7 @@ RULES: tuple[Rule, ...] = (
     CONTRACT_UNEXPORTED,
     CONTRACT_UNOWNED_EXPORT,
     CONTRACT_UNPROVIDED,
+    RESOURCE_UNPROVIDED,
     DEPENDENCY_NO_RESOURCES,
     DEPENDENCY_UNUSED,
     KEYWORD_DUPLICATE,
