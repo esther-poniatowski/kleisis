@@ -23,8 +23,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the package and its development tools
+        # The sibling tools are published on no index that pip reads, so pyproject.toml declares a
+        # range for each, and environment.yml pins the exact Git commits that the tests use.
         run: |
           python -m pip install --upgrade pip
+          pip install $(grep -oE 'git\+https://[^ ]+' environment.yml)
           pip install -e ".[test]"
           pip install "pytest>=8,<9" "pytest-cov>=5,<6" "mypy>=1.13,<2" "ruff>=0.8,<1" "types-pyyaml>=6,<7"
       - name: Check formatting and lint (ruff)
