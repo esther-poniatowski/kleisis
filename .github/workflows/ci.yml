@@ -29,7 +29,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install $(grep -oE 'git\+https://[^ ]+' environment.yml)
           pip install -e ".[test]"
-          pip install "pytest>=8,<9" "pytest-cov>=5,<6" "mypy>=1.13,<2" "ruff>=0.8,<1" "types-pyyaml>=6,<7"
+          # environment.yml pins the checkers; pip and conda both read the form `name==version`.
+          pip install $(grep -oE '(ruff|mypy)==[0-9.]+' environment.yml)
+          pip install "pytest>=8,<9" "pytest-cov>=5,<6" "types-pyyaml>=6,<7"
       - name: Check formatting and lint (ruff)
         run: |
           ruff format --check src tests
