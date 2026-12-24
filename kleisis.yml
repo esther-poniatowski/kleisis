@@ -1,10 +1,16 @@
 # Configuration of Kleisis for its own schemas, which it publishes under absolute identifiers.
-_schema: kleisis:configuration@1
+_schema: kleisis:configuration@2
 
 paths:
   owned_schemas: specs/schemas
   registry: specs/schema-registry.yml
 
+# Kleisis names its own schema files under the rule that it checks for its consumers.
+schemas:
+  file_name:
+    pattern: "{name}.v{version}"
+
 exports:
   - kleisis:configuration@1
+  - kleisis:configuration@2
   - kleisis:schema-registry@2

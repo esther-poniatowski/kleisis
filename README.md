@@ -35,7 +35,7 @@ The configuration `kleisis.yml` records the resources of the consumer, and gover
 This template declares the two required paths and selects one contract from an exact Git state. Replace the example paths with those of the consumer, and the example commit with the required source commit:
 
 ```yaml
-_schema: kleisis:configuration@1
+_schema: kleisis:configuration@2
 
 paths:
   owned_schemas: specs/schemas
@@ -58,14 +58,14 @@ dependencies:
       - geonexus:project@1
 ```
 
-The configuration declares its format in its key `_schema: kleisis:configuration@1`. A configuration without this key, with another value, or with the retired key `format_version` stops each command with status 2, and the message names the value to write. The [schema of the configuration](specs/schemas/configuration.v1.schema.json) publishes the format under an absolute `$id`.
+The configuration declares its format in its key `_schema: kleisis:configuration@2`. Kleisis still reads a configuration of the former format `kleisis:configuration@1` unchanged; that format lacks the key `schemas.file_name`. A configuration without the key `_schema`, with another value, or with the retired key `format_version` stops each command with status 2, and the message names the value to write. The schemas of [format 2](specs/schemas/configuration.v2.schema.json) and of [format 1](specs/schemas/configuration.v1.schema.json) publish the two formats under absolute `$id` values.
 
 Kleisis finds the configuration through [Hodegos](https://github.com/esther-poniatowski/hodegos), in one of three places below the root: `kleisis.yml`, `.config/kleisis.yml` or `config/kleisis.yml`. The [specification of Hodegos](https://github.com/esther-poniatowski/hodegos/blob/main/docs/specification.md#the-places-of-a-folder) states these places. Two places holding a configuration stop the command with status 2. Kleisis does not read the table `[tool.kleisis]` of `pyproject.toml`. A configuration kept in another folder, such as `shared/`, is named by the option `--config`, described in [Commands](#commands).
 
 The configuration replaces the former resource record `specs/schema-resources.yml`, of format `kleisis:schema-resources@2`. Kleisis now assumes no folder of the consumer, so an upgraded record declares its two paths. The upgrade takes three edits:
 
 - move the file to one of the three places;
-- write `_schema: kleisis:configuration@1`;
+- write `_schema: kleisis:configuration@2`;
 - write `paths.owned_schemas` and `paths.registry`, whose former defaults were `specs/schemas` and `specs/schema-registry.yml`.
 
 A record of format 1 kept its resources in `.schema-resources`. To keep that folder, the upgraded record also writes `paths.resources: .schema-resources`.
@@ -144,6 +144,25 @@ schemas:
 ```
 
 A suffix opens with a dot and holds no path separator. A binding is a property name of letters, digits, `_` and `-`. The convention of a dependency may differ from that of the consumer, so a dependency entry may name the binding of its own contracts under the key `binding`, which defaults to `_schema`.
+
+### Names of schema files
+
+The optional key `schemas.file_name`, of format 2, fixes the name of each owned schema file before its suffix. Without the key, every name is free. The [conventions of Keystone](https://github.com/esther-poniatowski/keystone/blob/main/docs/internals/cli-conventions.md) state the rule that the key checks, `<unit>.v<N>[.<role>].schema.<ext>`:
+
+```yaml
+schemas:
+  file_name:
+    pattern: "{name}.v{version}"
+    exclude:
+      - index-types/*
+```
+
+- **Contract file.** The key `pattern` renders the name of a contract file from the identifier that the file binds. The placeholder `{name}` renders the whole name of the contract, its dots included, `{version}` its major, and `{namespace}` its namespace. The file whose binding is `ktisma:configuration@2` must therefore be named `configuration.v2.schema.yaml`, and the file of `lab:view.next-act@8` `view.next-act.v8.schema.yaml`, in any folder below the owned schemas.
+- **Support file.** A file that binds no contract carries a version counter of its own, so its name follows the pattern with each placeholder read as its grammar, such as `common.v1.schema.yaml`.
+- **Role.** Either name may end with one role, a word in lower kebab case after a dot, such as `declaration.v1.base.schema.yaml`. A role of the form `v<N>` would read as a second version, so the check rejects it.
+- **Exclusions.** The list `exclude` holds shell-style patterns, matched against the path of a file below the owned schemas, where `*` also matches `/`. An excluded file keeps any name, such as the schema of an index type, which Anagraphe names after the last segment of its `$id`, or a retained compatibility file.
+
+A pattern holds `{name}` and `{version}` once each, `{namespace}` at most once, and beside them only letters, digits, `_`, `.` and `-`. Each misnamed file yields one finding `schema/file-name`, and the build stops with status 1. Kleisis sets the key on its own schemas in [its configuration](kleisis.yml).
 
 ### Keywords of schemas
 

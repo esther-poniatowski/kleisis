@@ -43,6 +43,11 @@ SCHEMA_UNREADABLE = Rule("schema/unreadable", "A schema file cannot be read as a
 SCHEMA_LINK = Rule(
     "schema/link", "A schema tree or a materialized target is a link or a non-regular file."
 )
+SCHEMA_FILE_NAME = Rule(
+    "schema/file-name",
+    "The name of an owned schema file departs from the pattern `schemas.file_name` of the "
+    "configuration.",
+)
 CONTRACT_BINDING = Rule(
     "contract/binding", "A schema declares an incomplete or invalid `_schema` binding."
 )
@@ -137,6 +142,7 @@ RULES: tuple[Rule, ...] = (
     REGISTRY_INVALID,
     SCHEMA_UNREADABLE,
     SCHEMA_LINK,
+    SCHEMA_FILE_NAME,
     CONTRACT_BINDING,
     CONTRACT_IDENTIFIER,
     CONTRACT_BINDING_MISMATCH,

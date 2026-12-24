@@ -33,6 +33,7 @@ Each kind of failure has one stable `ruleId` of the form `<area>/<kind>`. The ca
 | `registry/invalid` | the registry | the pointer of the field, or empty | — |
 | `schema/unreadable` | the schema file | empty | — |
 | `schema/link` | the link or non-regular file | empty | — |
+| `schema/file-name` | the misnamed schema file | `/properties/_schema/const` for a contract, empty for a support schema | — |
 | `contract/binding` | the schema file | `/properties/_schema`, its `const`, or `/required` | — |
 | `contract/binding-mismatch` | the selected schema | `/properties/_schema/const` | — |
 | `contract/duplicate` | the later owned schema, the owned schema shadowing a dependency, or the record or child registry that lists the identifier | `/properties/_schema/const`, `/dependencies` or `/schemas/<id>` | the identifier, under `/dependencies` |

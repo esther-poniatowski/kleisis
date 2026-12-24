@@ -15,6 +15,7 @@ import yaml
 
 from kleisis.contracts import is_contract_identifier
 from kleisis.domain.documents import load_document
+from kleisis.domain.file_names import pattern_defect
 from kleisis.domain.keywords import KEYWORD
 from kleisis.domain.models import (
     DEFAULT_BINDING,
@@ -24,6 +25,7 @@ from kleisis.domain.models import (
     RESOURCES_IN_STATE,
     ArtifactSource,
     Dependency,
+    FileNameRule,
     GitSource,
     Paths,
     Project,
@@ -35,8 +37,13 @@ from kleisis.domain.references import is_absolute_uri
 from kleisis.errors import RecordError
 from kleisis.findings import CONTRACT_IDENTIFIER, RECORD_UNREADABLE, KeyPath, Rule, pointer
 
-RECORD_FORMAT = "kleisis:configuration@1"
-"""The format identifier that the configuration declares in its key ``_schema``."""
+RECORD_FORMAT = "kleisis:configuration@2"
+"""The current format identifier of the configuration, which a message asks a reader to write."""
+RECORD_FORMATS = ("kleisis:configuration@1", RECORD_FORMAT)
+"""The format identifiers that Kleisis reads in the key ``_schema`` of a configuration.
+
+Format 2 adds the key ``schemas.file_name``; format 1 is read as before, without that key.
+"""
 RETIRED_FORMATS = ("kleisis:schema-resources@1", "kleisis:schema-resources@2")
 """The formats of the former record `specs/schema-resources.yml`, rejected with the upgrade."""
 _UPGRADE = (
@@ -145,13 +152,14 @@ def load_resource_record(path: Path) -> ResourceRecord:
         raise
 
 
-def _check_format(root: dict[str, Any]) -> None:
-    """Require the configuration to declare ``_schema: kleisis:configuration@1``, without alias.
+def _check_format(root: dict[str, Any]) -> str:
+    """Return the format that the configuration declares, one of ``RECORD_FORMATS``, or raise.
 
     A former record, by a retired format or by the retired key ``format_version``, is rejected
-    with its upgrade; a record of format 1 also names its moved default.
+    with its upgrade; a record of the former format ``kleisis:schema-resources@1`` also names
+    its moved default.
     """
-    expected = f"write _schema: {RECORD_FORMAT}"
+    expected = f"write _schema: {RECORD_FORMAT}, or the former {RECORD_FORMATS[0]}"
     if "format_version" in root:
         raise RecordError(
             f"the key format_version is retired; {_UPGRADE}; {_FORMAT_1_NOTE}",
@@ -167,16 +175,17 @@ def _check_format(root: dict[str, Any]) -> None:
         raise RecordError(
             f"the format {declared} is retired; {_UPGRADE}{note}", locus=pointer("_schema")
         )
-    if declared != RECORD_FORMAT:
+    if declared not in RECORD_FORMATS:
         raise RecordError(
             f"the configuration declares _schema {declared!r}; {expected}",
             locus=pointer("_schema"),
         )
+    return str(declared)
 
 
 def _resource_record(raw: object) -> ResourceRecord:
     root = _mapping(raw, _CONFIGURATION)
-    _check_format(root)
+    declared = _check_format(root)
     _keys(
         root,
         {"_schema", "paths", "schemas", "exports", "dependencies", "projects", "keywords"},
@@ -206,7 +215,7 @@ def _resource_record(raw: object) -> ResourceRecord:
         state=state,
     )
 
-    schemas = _schema_convention(root.get("schemas", {}))
+    schemas = _schema_convention(root.get("schemas", {}), file_name=declared != RECORD_FORMATS[0])
 
     exports_place = _CONFIGURATION / "exports"
     exports = tuple(
@@ -377,11 +386,18 @@ def _binding(value: object, place: KeyPath) -> str:
     return name
 
 
-def _schema_convention(raw: object) -> SchemaConvention:
-    """Return the schema convention of the record, each key defaulting to the conventional value."""
+def _schema_convention(raw: object, *, file_name: bool) -> SchemaConvention:
+    """Return the schema convention of the record, each key defaulting to the conventional value.
+
+    ``file_name`` admits the key ``file_name``, which format 1 of the configuration lacks.
+    """
     place = _CONFIGURATION / "schemas"
     convention = _mapping(raw, place)
-    _keys(convention, {"suffixes", "binding"}, place)
+    _keys(
+        convention,
+        {"suffixes", "binding", "file_name"} if file_name else {"suffixes", "binding"},
+        place,
+    )
     suffixes_place = place / "suffixes"
     raw_suffixes = convention.get("suffixes")
     suffixes = (
@@ -402,4 +418,37 @@ def _schema_convention(raw: object) -> SchemaConvention:
     return SchemaConvention(
         suffixes=suffixes,
         binding=_binding(convention.get("binding", DEFAULT_BINDING), place / "binding"),
+        file_name=(
+            None
+            if convention.get("file_name") is None
+            else _file_name_rule(convention["file_name"], place / "file_name")
+        ),
     )
+
+
+def _file_name_rule(raw: object, place: KeyPath) -> FileNameRule:
+    """Return the pattern of the owned schema names and the patterns of the files exempt from it."""
+    declared = _mapping(raw, place)
+    _keys(declared, {"pattern", "exclude"}, place)
+    if "pattern" not in declared:
+        raise RecordError(f"{place.label} declares no pattern", locus=(place / "pattern").pointer)
+    pattern = _nonempty_string(declared["pattern"], place / "pattern")
+    defect = pattern_defect(pattern)
+    if defect is not None:
+        raise _invalid(place / "pattern", defect)
+    exclude_place = place / "exclude"
+    exclude = tuple(
+        _exclusion(item, exclude_place / index)
+        for index, item in enumerate(_sequence(declared.get("exclude"), exclude_place))
+    )
+    if len(exclude) != len(set(exclude)):
+        raise _invalid(exclude_place, "must be unique")
+    return FileNameRule(pattern=pattern, exclude=exclude)
+
+
+def _exclusion(value: object, place: KeyPath) -> str:
+    """Return a pattern of exempt files, written below the owned schemas without leaving them."""
+    text = _nonempty_string(value, place)
+    if text.startswith("/") or ".." in text.split("/"):
+        raise _invalid(place, "must name files below paths.owned_schemas")
+    return text

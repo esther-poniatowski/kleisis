@@ -312,6 +312,27 @@ resources: {}
     )
 
 
+def misnamed_schemas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A consumer that numbers its schema files, and names a contract and a support file amiss."""
+    del monkeypatch
+    return write_tree(
+        tmp_path / "consumer",
+        {
+            "kleisis.yml": """_schema: kleisis:configuration@2
+paths:
+  owned_schemas: specs/schemas
+  registry: specs/schema-registry.yml
+schemas:
+  file_name:
+    pattern: "{name}.v{version}"
+exports: [consumer:configuration@2]
+""",
+            "specs/schemas/configuration.schema.yaml": concrete_schema("consumer:configuration@2"),
+            "specs/schemas/common.schema.yaml": "type: string\n",
+        },
+    )
+
+
 CONSUMER_RECORD = RECORD_MARKER + "exports: [consumer:owned@1]\n"
 #: Rules of a fault in the resource record, the configuration of the command: status 2.
 RECORD_RULES = {"record/unreadable", "record/invalid", "record/path-overlap", "path/escape"}
@@ -365,6 +386,14 @@ SCENARIOS: dict[str, tuple[Scenario, list[str]]] = {
     "schema/link": (
         linked_support,
         ["kleisis|schema/link|path:specs/schemas/support.schema.yaml"],
+    ),
+    "schema/file-name": (
+        misnamed_schemas,
+        [
+            "kleisis|schema/file-name|path:specs/schemas/common.schema.yaml",
+            "kleisis|schema/file-name|path:specs/schemas/configuration.schema.yaml"
+            "|/properties/_schema/const",
+        ],
     ),
     "contract/binding": (
         owned_tree({"owned.schema.yaml": "type: object\nrequired: [_schema]\n"}, exports="[]"),
@@ -793,7 +822,7 @@ def test_record_without_its_format_identifier_stops_with_status_2(
     assert violations(log) == []
     assert identities(log) == [f"kleisis|record/invalid|{RECORD}|{locus}"]
     assert run_main(["validate", "--root", str(root)]) == 2
-    assert "_schema: kleisis:configuration@1" in capsys.readouterr().err
+    assert "_schema: kleisis:configuration@2" in capsys.readouterr().err
 
 
 def test_every_scenario_rule_and_every_catalogued_rule_agree() -> None:

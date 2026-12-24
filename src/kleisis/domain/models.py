@@ -58,16 +58,32 @@ DEFAULT_BINDING = "_schema"
 
 
 @dataclass(frozen=True)
+class FileNameRule:
+    """The pattern that the name of each owned schema file follows, and the files exempt from it.
+
+    ``pattern`` is the name of a file without its suffix, written with the placeholders
+    ``{namespace}``, ``{name}`` and ``{version}``, such as ``{name}.v{version}``. ``exclude``
+    holds shell-style patterns matched against the path of a file below the owned schemas, such as
+    ``index-types/*``; a ``*`` also matches a ``/``.
+    """
+
+    pattern: str
+    exclude: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class SchemaConvention:
     """The names by which a source marks its schema files and its contracts.
 
     A file is a schema candidate when its name ends with one of ``suffixes``. A candidate is a
     contract when its root declares the property ``binding``, fixed by ``const`` to the contract
-    identifier, and requires it.
+    identifier, and requires it. ``file_name`` fixes the names of the owned schema files; ``None``
+    leaves the names free.
     """
 
     suffixes: tuple[str, ...] = DEFAULT_SCHEMA_SUFFIXES
     binding: str = DEFAULT_BINDING
+    file_name: FileNameRule | None = None
 
 
 DEFAULT_CONVENTION = SchemaConvention()

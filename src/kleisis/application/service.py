@@ -19,6 +19,7 @@ from kleisis.application.materialization import (
 )
 from kleisis.application.ports import SourceProvider
 from kleisis.domain.documents import load_document
+from kleisis.domain.file_names import file_name_findings
 from kleisis.domain.keywords import used_keywords
 from kleisis.domain.models import (
     FORMER_RESOURCES,
@@ -233,6 +234,13 @@ class SchemaClosureService:
         except SchemaClosureError as exc:
             exc.locate(self.record_path)
             raise
+        misnamed = file_name_findings(owned_root, record.schemas)
+        if misnamed:
+            raise RegistryError(
+                "owned schema files depart from the pattern schemas.file_name: "
+                + "; ".join(finding.message for finding in misnamed),
+                findings=misnamed,
+            )
         undeclared_exports = sorted(set(record.exports) - set(owned))
         if undeclared_exports:
             raise RegistryError(

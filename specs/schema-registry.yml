@@ -2,11 +2,14 @@
 _schema: kleisis:schema-registry@2
 schemas:
   "kleisis:configuration@1": "specs/schemas/configuration.v1.schema.json"
+  "kleisis:configuration@2": "specs/schemas/configuration.v2.schema.json"
   "kleisis:schema-registry@2": "specs/schemas/schema-registry.v2.schema.json"
 exports:
   - "kleisis:configuration@1"
+  - "kleisis:configuration@2"
   - "kleisis:schema-registry@2"
 resources:
   "https://github.com/esther-poniatowski/kleisis/specs/schemas/configuration.v1.schema.json": "specs/schemas/configuration.v1.schema.json"
+  "https://github.com/esther-poniatowski/kleisis/specs/schemas/configuration.v2.schema.json": "specs/schemas/configuration.v2.schema.json"
   "https://github.com/esther-poniatowski/kleisis/specs/schemas/contract-identifier.v1.schema.json": "specs/schemas/contract-identifier.v1.schema.json"
   "https://github.com/esther-poniatowski/kleisis/specs/schemas/schema-registry.v2.schema.json": "specs/schemas/schema-registry.v2.schema.json"
