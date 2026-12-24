@@ -43,7 +43,7 @@ def findings_of(
 @pytest.mark.parametrize(
     ("name", "identifier"),
     [
-        ("configuration.v2.schema.yaml", "ktisma:configuration@2"),
+        ("configuration.v2.schema.yaml", "lab:configuration@2"),
         ("schema-registry.v2.schema.json", "kleisis:schema-registry@2"),
         ("declaration.v1.base.schema.yaml", "lab:declaration@1"),
         ("records/talk.v3.schema.yml", "lab:talk@3"),
@@ -66,7 +66,7 @@ def test_a_support_file_with_a_counter_of_its_own_passes(tmp_path: Path, name: s
 
 def test_the_known_bad_contract_without_its_major_fails(tmp_path: Path) -> None:
     found = findings_of(
-        tmp_path, {"configuration.schema.yaml": concrete_schema("ktisma:configuration@2")}
+        tmp_path, {"configuration.schema.yaml": concrete_schema("lab:configuration@2")}
     )
 
     finding = found["configuration.schema.yaml"]
@@ -78,12 +78,12 @@ def test_the_known_bad_contract_without_its_major_fails(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("name", "identifier"),
     [
-        ("configuration.v1.schema.yaml", "ktisma:configuration@2"),
-        ("configuration-v2.schema.yaml", "ktisma:configuration@2"),
-        ("configuration.v2.v3.schema.yaml", "ktisma:configuration@2"),
-        ("configuration.v2.Base.schema.yaml", "ktisma:configuration@2"),
+        ("configuration.v1.schema.yaml", "lab:configuration@2"),
+        ("configuration-v2.schema.yaml", "lab:configuration@2"),
+        ("configuration.v2.v3.schema.yaml", "lab:configuration@2"),
+        ("configuration.v2.Base.schema.yaml", "lab:configuration@2"),
         ("next-act.v8.schema.yaml", "lab:view.next-act@8"),
-        ("settings.v2.schema.yaml", "ktisma:configuration@2"),
+        ("settings.v2.schema.yaml", "lab:configuration@2"),
     ],
 )
 def test_a_contract_named_otherwise_fails(tmp_path: Path, name: str, identifier: str) -> None:
@@ -118,7 +118,7 @@ def test_an_excluded_file_keeps_any_name(tmp_path: Path) -> None:
 
 
 def test_a_convention_without_a_pattern_leaves_every_name_free(tmp_path: Path) -> None:
-    files = {"configuration.schema.yaml": concrete_schema("ktisma:configuration@2")}
+    files = {"configuration.schema.yaml": concrete_schema("lab:configuration@2")}
 
     assert findings_of(tmp_path, files, SchemaConvention()) == {}
 
@@ -242,14 +242,14 @@ def test_a_build_reports_each_misnamed_file(tmp_path: Path) -> None:
     schemas = root / "specs/schemas"
     schemas.mkdir(parents=True)
     (schemas / "configuration.schema.yaml").write_text(
-        concrete_schema("ktisma:configuration@2"), encoding="utf-8"
+        concrete_schema("lab:configuration@2"), encoding="utf-8"
     )
     (schemas / "common.v1.schema.yaml").write_text(SUPPORT, encoding="utf-8")
     write_record(
         root,
         HEADER_2
         + 'schemas:\n  file_name:\n    pattern: "{name}.v{version}"\n'
-        + "exports: [ktisma:configuration@2]\n",
+        + "exports: [lab:configuration@2]\n",
     )
 
     with pytest.raises(RegistryError, match="configuration.v2.schema.yaml") as caught:

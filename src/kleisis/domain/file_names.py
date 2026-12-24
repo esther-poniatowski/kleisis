@@ -3,7 +3,7 @@
 The key ``schemas.file_name`` of a configuration of format ``kleisis:configuration@2`` fixes the
 name of each owned schema file, without its suffix. A contract file takes the name that the pattern
 renders from the identifier of its binding: the pattern ``{name}.v{version}`` names the contract
-``ktisma:configuration@2`` ``configuration.v2``. A support file, which binds no contract, carries a
+``lab:configuration@2`` ``configuration.v2``. A support file, which binds no contract, carries a
 version counter of its own, so its name follows the pattern with each placeholder read as its
 grammar. Either name may end with one role, a word after a dot, such as ``declaration.v1.base``.
 """
@@ -79,7 +79,7 @@ def render(pattern: str, identifier: str) -> str:
 
     Examples
     --------
-    >>> render("{name}.v{version}", "ktisma:configuration@2")
+    >>> render("{name}.v{version}", "lab:configuration@2")
     'configuration.v2'
     >>> render("{name}.v{version}", "lab:view.next-act@8")
     'view.next-act.v8'
