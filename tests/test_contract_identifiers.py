@@ -22,7 +22,7 @@ CASES: dict[str, Any] = yaml.safe_load(
     (ROOT / "specs" / "cases" / "contract-identifiers.yml").read_text(encoding="utf-8")
 )
 SCHEMA: dict[str, Any] = json.loads(
-    (ROOT / "specs" / "schemas" / "contract-identifier.schema.json").read_text(encoding="utf-8")
+    (ROOT / "specs" / "schemas" / "contract-identifier.v1.schema.json").read_text(encoding="utf-8")
 )
 
 

@@ -2,7 +2,7 @@
 #
 # A reader that checks contract identifiers accepts every string of `valid` and rejects every string
 # of `invalid`. Kleisis runs these cases against its module `kleisis.contracts` and against the
-# pattern of `specs/schemas/contract-identifier.schema.json`.
+# pattern of `specs/schemas/contract-identifier.v1.schema.json`.
 
 _schema: kleisis:cases@1
 

@@ -1,5 +1,5 @@
 // Grammar of a contract identifier, `<namespace>:<name>@<version>`, as the Python module
-// `kleisis.contracts` states it. The schema `specs/schemas/contract-identifier.schema.json`
+// `kleisis.contracts` states it. The schema `specs/schemas/contract-identifier.v1.schema.json`
 // publishes the same pattern, and the cases of `specs/cases/contract-identifiers.yml` fix its
 // verdicts.
 

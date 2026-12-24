@@ -22,7 +22,7 @@ const cases = parse(specFile("cases/contract-identifiers.yml")) as {
   valid: Entry[];
   invalid: Entry[];
 };
-const schema = JSON.parse(specFile("schemas/contract-identifier.schema.json")) as {
+const schema = JSON.parse(specFile("schemas/contract-identifier.v1.schema.json")) as {
   pattern: string;
 };
 

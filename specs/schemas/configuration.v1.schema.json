@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/esther-poniatowski/kleisis/specs/schemas/configuration.schema.json",
+  "$id": "https://github.com/esther-poniatowski/kleisis/specs/schemas/configuration.v1.schema.json",
   "title": "kleisis:configuration@1",
   "description": "the configuration kleisis.yml of a consumer: its paths, its schema convention, its exports, its exact dependencies and its child projects",
   "type": "object",
@@ -66,7 +66,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "$ref": "https://github.com/esther-poniatowski/kleisis/specs/schemas/contract-identifier.schema.json"
+        "$ref": "https://github.com/esther-poniatowski/kleisis/specs/schemas/contract-identifier.v1.schema.json"
       }
     },
     "dependencies": {
@@ -153,7 +153,7 @@
             "type": "array",
             "uniqueItems": true,
             "items": {
-              "$ref": "https://github.com/esther-poniatowski/kleisis/specs/schemas/contract-identifier.schema.json"
+              "$ref": "https://github.com/esther-poniatowski/kleisis/specs/schemas/contract-identifier.v1.schema.json"
             }
           },
           "resources": {
