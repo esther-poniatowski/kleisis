@@ -82,6 +82,8 @@ export GITHUB_AUTHORIZATION="Authorization: Basic $(printf 'x-access-token:%s' "
 
 GitHub rejects a `Bearer` header over Git. Then, Git prompts for a user name.
 
+Kleisis runs Git without the configuration of the machine, so that no setting such as `url.<base>.insteadOf` changes the fetched state. Git keeps only the proxy settings: `http.proxy` and the other `http.proxy*` keys, with their forms for one address, and the `credential.<address>.*` keys whose address names the host and the port of a proxy. Kleisis reads these settings from every scope outside the repository, so a host that authenticates to its proxy through the configuration of Git still reaches the source.
+
 The optional `archive_roots` list restricts a Git archive to the repository-relative files and directories that can contain the registry and its schema closure. Git interprets every entry as a literal path. The list must be non-empty, unique and in path order. Closure validation fails when the list omits a selected schema or one of its references. An absent list archives the complete source state.
 
 A dependency also supplies the files that absolute references name. Kleisis compares an absolute `$ref` with each `$id` as an exact string, and accepts any URI scheme. When no file of the referring source declares that `$id`, Kleisis looks it up in the `resources` maps of the declared dependency registries, in declaration order. Kleisis then materializes the mapped file and its closure like a selected contract.

@@ -13,7 +13,12 @@ from conftest import git
 
 from kleisis.domain.models import ArtifactSource, GitSource
 from kleisis.errors import SourceError
-from kleisis.infrastructure.sources import ExactSourceProvider, _extract_tar, _git_environment
+from kleisis.infrastructure.sources import (
+    ExactSourceProvider,
+    _extract_tar,
+    _git_environment,
+    _proxy_settings,
+)
 
 
 class Response:
@@ -140,9 +145,84 @@ def test_git_environment_rejects_ambient_git_configuration(
     monkeypatch.setenv("GIT_CONFIG_KEY_9", "filter.unsafe.clean")
     monkeypatch.setenv("KLEISIS_GIT_AUTHORIZATION", "Authorization: Bearer secret")
 
-    environment = _git_environment("KLEISIS_GIT_AUTHORIZATION")
+    environment = _git_environment("KLEISIS_GIT_AUTHORIZATION", proxy_settings=())
 
     assert "GIT_DIR" not in environment
     assert "GIT_CONFIG_KEY_9" not in environment
     assert environment["GIT_CONFIG_KEY_0"] == "http.extraHeader"
     assert environment["GIT_CONFIG_VALUE_0"] == "Authorization: Bearer secret"
+
+
+def test_proxy_settings_keep_only_the_proxy_and_its_credentials() -> None:
+    entries = [
+        ("command", "http.proxyauthmethod", "basic"),
+        ("global", "http.proxy", "http://proxy.example:8080"),
+        ("global", "http.https://github.com.proxy", "http://proxy.example:8080"),
+        ("command", "credential.http://Proxy.Example:8080.helper", "!proxy-helper"),
+        ("unknown", "credential.helper", "osxkeychain"),
+        ("global", "credential.https://github.com.helper", "store"),
+        ("command", "http.sslcainfo", "/ca.pem"),
+        ("global", "url.https://mirror.example/.insteadof", "https://github.com/"),
+        ("local", "http.proxy", "http://local.example:3128"),
+        ("worktree", "credential.http://local.example:3128.helper", "!local-helper"),
+    ]
+
+    settings = _proxy_settings(entries, {})
+
+    assert settings == [
+        ("http.proxyauthmethod", "basic"),
+        ("http.proxy", "http://proxy.example:8080"),
+        ("http.https://github.com.proxy", "http://proxy.example:8080"),
+        ("credential.http://Proxy.Example:8080.helper", "!proxy-helper"),
+    ]
+
+
+def test_proxy_settings_take_the_proxy_address_from_the_environment() -> None:
+    entries = [
+        ("command", "credential.http://proxy.example:8080.helper", "!proxy-helper"),
+        ("command", "credential.http://proxy.example:9090.helper", "!other-port"),
+        ("command", "credential.https://proxy.example.helper", "!default-port"),
+    ]
+
+    settings = _proxy_settings(entries, {"https_proxy": "proxy.example:8080"})
+
+    assert settings == [("credential.http://proxy.example:8080.helper", "!proxy-helper")]
+
+
+def test_git_environment_numbers_proxy_settings_before_the_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KLEISIS_GIT_AUTHORIZATION", "Authorization: Bearer secret")
+
+    environment = _git_environment(
+        "KLEISIS_GIT_AUTHORIZATION", proxy_settings=[("http.proxyauthmethod", "basic")]
+    )
+
+    assert environment["GIT_CONFIG_COUNT"] == "2"
+    assert environment["GIT_CONFIG_KEY_0"] == "http.proxyauthmethod"
+    assert environment["GIT_CONFIG_VALUE_0"] == "basic"
+    assert environment["GIT_CONFIG_KEY_1"] == "http.extraHeader"
+    assert environment["GIT_CONFIG_VALUE_1"] == "Authorization: Bearer secret"
+
+
+def test_git_environment_reads_the_ambient_proxy_settings_through_git(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "3")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "http.proxyAuthMethod")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "basic")
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", "credential.http://proxy.example:8080.helper")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "!proxy-helper")
+    monkeypatch.setenv("GIT_CONFIG_KEY_2", "url.https://mirror.example/.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_2", "https://github.com/")
+
+    environment = _git_environment(None)
+
+    assert environment["GIT_CONFIG_COUNT"] == "2"
+    assert environment["GIT_CONFIG_KEY_0"] == "http.proxyauthmethod"
+    assert environment["GIT_CONFIG_KEY_1"] == "credential.http://proxy.example:8080.helper"
+    assert "insteadof" not in " ".join(environment.values()).lower()
