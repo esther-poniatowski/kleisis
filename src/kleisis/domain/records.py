@@ -1,12 +1,13 @@
 """Parsing and structural validation of the configuration file `kleisis.yml`.
 
-The configuration records the resources of a consumer: its paths, its exports, its dependencies
-and its child projects. The code names it the resource record.
+The configuration records the resources of a consumer: its paths, its exports, its dependencies,
+its child projects and the policy of its sources. The code names it the resource record.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -14,14 +15,19 @@ from urllib.parse import urlparse
 import yaml
 
 from kleisis.contracts import is_contract_identifier
-from kleisis.domain.documents import load_document
+from kleisis.domain.documents import NonFiniteNumber, load_document
 from kleisis.domain.file_names import pattern_defect
 from kleisis.domain.keywords import KEYWORD
 from kleisis.domain.models import (
     DEFAULT_BINDING,
+    DEFAULT_RETRY,
     DEFAULT_SCHEMA_SUFFIXES,
+    DEFAULT_SOURCE_POLICY,
     DEFAULT_STATE,
+    DEFAULT_TIMEOUT,
     FORMER_RESOURCES,
+    MIN_ATTEMPTS,
+    MIN_WAIT_FACTOR,
     RESOURCES_IN_STATE,
     ArtifactSource,
     Dependency,
@@ -30,19 +36,23 @@ from kleisis.domain.models import (
     Paths,
     Project,
     ResourceRecord,
+    RetryPolicy,
     SchemaConvention,
+    SourcePolicy,
+    TimeoutPolicy,
     safe_relative_path,
 )
 from kleisis.domain.references import is_absolute_uri
 from kleisis.errors import RecordError
 from kleisis.findings import CONTRACT_IDENTIFIER, RECORD_UNREADABLE, KeyPath, Rule, pointer
 
-RECORD_FORMAT = "kleisis:configuration@2"
+RECORD_FORMAT = "kleisis:configuration@3"
 """The current format identifier of the configuration, which a message asks a reader to write."""
-RECORD_FORMATS = ("kleisis:configuration@1", RECORD_FORMAT)
-"""The format identifiers that Kleisis reads in the key ``_schema`` of a configuration.
+RECORD_FORMATS = ("kleisis:configuration@1", "kleisis:configuration@2", RECORD_FORMAT)
+"""The format identifiers that Kleisis reads in the key ``_schema``, oldest first.
 
-Format 2 adds the key ``schemas.file_name``; format 1 is read as before, without that key.
+Format 2 adds the key ``schemas.file_name``, and format 3 the section ``sources``. An earlier
+format is read as before, without the keys that a later format adds.
 """
 RETIRED_FORMATS = ("kleisis:schema-resources@1", "kleisis:schema-resources@2")
 """The formats of the former record `specs/schema-resources.yml`, rejected with the upgrade."""
@@ -141,6 +151,16 @@ def load_resource_record(path: Path) -> ResourceRecord:
     """Load the configuration of a consumer and reject every undeclared field."""
     try:
         raw = load_document(path)
+    except NonFiniteNumber as exc:
+        place = _CONFIGURATION
+        for key in exc.keys:
+            place = place / key
+        requirement = _REQUIREMENTS.get(place.keys, "a finite number")
+        raise RecordError(
+            f"{place.label} must be {requirement}; it holds a number that is not finite",
+            locus=place.pointer,
+            subject=path,
+        ) from exc
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise RecordError(
             f"cannot read the configuration {path}: {exc}", rule=RECORD_UNREADABLE, subject=path
@@ -159,7 +179,9 @@ def _check_format(root: dict[str, Any]) -> str:
     with its upgrade; a record of the former format ``kleisis:schema-resources@1`` also names
     its moved default.
     """
-    expected = f"write _schema: {RECORD_FORMAT}, or the former {RECORD_FORMATS[0]}"
+    expected = (
+        f"write _schema: {RECORD_FORMAT}, or a former format: {', '.join(RECORD_FORMATS[:-1])}"
+    )
     if "format_version" in root:
         raise RecordError(
             f"the key format_version is retired; {_UPGRADE}; {_FORMAT_1_NOTE}",
@@ -183,12 +205,19 @@ def _check_format(root: dict[str, Any]) -> str:
     return str(declared)
 
 
+def _since(declared: str, first: str) -> bool:
+    """Tell whether the format ``declared`` holds the keys that the format ``first`` added."""
+    return RECORD_FORMATS.index(declared) >= RECORD_FORMATS.index(first)
+
+
 def _resource_record(raw: object) -> ResourceRecord:
     root = _mapping(raw, _CONFIGURATION)
     declared = _check_format(root)
+    sources = _since(declared, RECORD_FORMATS[2])
     _keys(
         root,
-        {"_schema", "paths", "schemas", "exports", "dependencies", "projects", "keywords"},
+        {"_schema", "paths", "schemas", "exports", "dependencies", "projects", "keywords"}
+        | ({"sources"} if sources else set()),
         _CONFIGURATION,
     )
 
@@ -215,7 +244,9 @@ def _resource_record(raw: object) -> ResourceRecord:
         state=state,
     )
 
-    schemas = _schema_convention(root.get("schemas", {}), file_name=declared != RECORD_FORMATS[0])
+    schemas = _schema_convention(
+        root.get("schemas", {}), file_name=_since(declared, RECORD_FORMATS[1])
+    )
 
     exports_place = _CONFIGURATION / "exports"
     exports = tuple(
@@ -358,7 +389,85 @@ def _resource_record(raw: object) -> ResourceRecord:
         dependencies=tuple(dependencies),
         projects=tuple(projects),
         keywords=_keywords(root.get("keywords", {})),
+        sources=_source_policy(root.get("sources", {})) if sources else DEFAULT_SOURCE_POLICY,
     )
+
+
+_SOURCES = _CONFIGURATION / "sources"
+_RETRY = _SOURCES / "retry"
+_TIMEOUT = _SOURCES / "timeout"
+_REQUIREMENTS = {
+    (_RETRY / "attempts").keys: (
+        f"an integer of at least {MIN_ATTEMPTS}; {MIN_ATTEMPTS} disables the retry"
+    ),
+    (_RETRY / "first_wait_seconds").keys: "a number of at least 0; 0 gives no wait",
+    (_RETRY / "wait_factor").keys: (
+        f"a number of at least {MIN_WAIT_FACTOR:g}; {MIN_WAIT_FACTOR:g} gives equal waits"
+    ),
+    (_TIMEOUT / "git_seconds").keys: "a number of seconds above 0",
+    (_TIMEOUT / "download_seconds").keys: "a number of seconds above 0",
+}
+"""What each numeric key of ``sources`` requires, which a message about that key states."""
+
+
+def _requirement(place: KeyPath) -> RecordError:
+    """Return the failure of the numeric key at ``place``, stating what the key requires."""
+    return _invalid(place, f"must be {_REQUIREMENTS[place.keys]}")
+
+
+def _source_policy(raw: object) -> SourcePolicy:
+    """Return the policy of the sources, each absent key taking its default.
+
+    The bounds are those of :class:`RetryPolicy` and :class:`TimeoutPolicy`, checked here so that
+    a defect names its key.
+    """
+    sources = _mapping(raw, _SOURCES)
+    _keys(sources, {"retry", "timeout"}, _SOURCES)
+    retry = _mapping(sources.get("retry", {}), _RETRY)
+    _keys(retry, {"attempts", "first_wait_seconds", "wait_factor"}, _RETRY)
+    attempts = retry.get("attempts", DEFAULT_RETRY.attempts)
+    if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < MIN_ATTEMPTS:
+        raise _requirement(_RETRY / "attempts")
+    timeout = _mapping(sources.get("timeout", {}), _TIMEOUT)
+    _keys(timeout, {"git_seconds", "download_seconds"}, _TIMEOUT)
+    return SourcePolicy(
+        retry=RetryPolicy(
+            attempts=attempts,
+            first_wait_seconds=_number(
+                retry.get("first_wait_seconds", DEFAULT_RETRY.first_wait_seconds),
+                _RETRY / "first_wait_seconds",
+                lambda value: value >= 0,
+            ),
+            wait_factor=_number(
+                retry.get("wait_factor", DEFAULT_RETRY.wait_factor),
+                _RETRY / "wait_factor",
+                lambda value: value >= MIN_WAIT_FACTOR,
+            ),
+        ),
+        timeout=TimeoutPolicy(
+            git_seconds=_number(
+                timeout.get("git_seconds", DEFAULT_TIMEOUT.git_seconds),
+                _TIMEOUT / "git_seconds",
+                lambda value: value > 0,
+            ),
+            download_seconds=_number(
+                timeout.get("download_seconds", DEFAULT_TIMEOUT.download_seconds),
+                _TIMEOUT / "download_seconds",
+                lambda value: value > 0,
+            ),
+        ),
+    )
+
+
+def _number(value: object, place: KeyPath, admits: Callable[[float], bool]) -> float:
+    """Return a number that ``admits`` accepts, or raise stating what the key at ``place`` requires.
+
+    The document reader already rejects a number that is not finite, such as ``.inf``, and
+    :func:`load_resource_record` reports it at its key.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float) or not admits(value):
+        raise _requirement(place)
+    return float(value)
 
 
 def _keywords(raw: object) -> dict[str, str]:

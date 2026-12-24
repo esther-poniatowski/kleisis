@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kleisis.domain.models import Source
+from kleisis.domain.models import Source, SourcePolicy
 
 
 def concrete_schema(identifier: str, *, reference: str | None = None) -> str:
@@ -35,14 +35,42 @@ def git(arguments: list[str], root: Path) -> str:
     return completed.stdout.strip()
 
 
+class Response:
+    """A bounded in-memory HTTP response fixture, whose reads return parts of ``data`` in order.
+
+    Each read returns at most ``part`` bytes, as :meth:`http.client.HTTPResponse.read1` returns
+    what one wait for the server receives.
+    """
+
+    def __init__(self, data: bytes, part: int = 1 << 20) -> None:
+        self.data = data
+        self.part = part
+        self.offset = 0
+
+    def __enter__(self) -> Response:
+        return self
+
+    def __exit__(self, *arguments: object) -> None:
+        del arguments
+
+    def read1(self, size: int = -1) -> bytes:
+        size = self.part if size < 0 else min(size, self.part)
+        chunk = self.data[self.offset : self.offset + size]
+        self.offset += len(chunk)
+        return chunk
+
+
 class CopySourceProvider:
     """Supply one fixture tree without admitting local paths into canonical records."""
 
     def __init__(self, source_root: Path):
         self.source_root = source_root
+        self.policies: list[SourcePolicy] = []
+        """The policy of the sources received with each acquisition."""
 
-    def acquire(self, source: Source, destination: Path) -> None:
+    def acquire(self, source: Source, destination: Path, *, policy: SourcePolicy) -> None:
         del source
+        self.policies.append(policy)
         shutil.copytree(self.source_root, destination)
 
 

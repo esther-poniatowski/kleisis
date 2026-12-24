@@ -35,7 +35,7 @@ The configuration `kleisis.yml` records the resources of the consumer, and gover
 This template declares the two required paths and selects one contract from an exact Git state. Replace the example paths with those of the consumer, and the example commit with the required source commit:
 
 ```yaml
-_schema: kleisis:configuration@2
+_schema: kleisis:configuration@3
 
 paths:
   owned_schemas: specs/schemas
@@ -58,14 +58,14 @@ dependencies:
       - geonexus:project@1
 ```
 
-The configuration declares its format in its key `_schema: kleisis:configuration@2`. Kleisis still reads a configuration of the former format `kleisis:configuration@1` unchanged; that format lacks the key `schemas.file_name`. A configuration without the key `_schema`, with another value, or with the retired key `format_version` stops each command with status 2, and the message names the value to write. The schemas of [format 2](specs/schemas/configuration.v2.schema.json) and of [format 1](specs/schemas/configuration.v1.schema.json) publish the two formats under absolute `$id` values.
+The configuration declares its format in its key `_schema: kleisis:configuration@3`. Kleisis still reads a configuration of the former formats `kleisis:configuration@2` and `kleisis:configuration@1` unchanged. Format 2 lacks the key `sources.retry`, and format 1 also lacks the key `schemas.file_name`. A configuration without the key `_schema`, with another value, or with the retired key `format_version` stops each command with status 2, and the message names the value to write. The schemas of [format 3](specs/schemas/configuration.v3.schema.json), [format 2](specs/schemas/configuration.v2.schema.json) and [format 1](specs/schemas/configuration.v1.schema.json) publish the three formats under absolute `$id` values.
 
 Kleisis finds the configuration through [Hodegos](https://github.com/esther-poniatowski/hodegos), in one of three places below the root: `kleisis.yml`, `.config/kleisis.yml` or `config/kleisis.yml`. The [specification of Hodegos](https://github.com/esther-poniatowski/hodegos/blob/main/docs/specification.md#the-places-of-a-folder) states these places. Two places holding a configuration stop the command with status 2. Kleisis does not read the table `[tool.kleisis]` of `pyproject.toml`. A configuration kept in another folder, such as `shared/`, is named by the option `--config`, described in [Commands](#commands).
 
 The configuration replaces the former resource record `specs/schema-resources.yml`, of format `kleisis:schema-resources@2`. Kleisis now assumes no folder of the consumer, so an upgraded record declares its two paths. The upgrade takes three edits:
 
 - move the file to one of the three places;
-- write `_schema: kleisis:configuration@2`;
+- write `_schema: kleisis:configuration@3`;
 - write `paths.owned_schemas` and `paths.registry`, whose former defaults were `specs/schemas` and `specs/schema-registry.yml`.
 
 A record of format 1 kept its resources in `.schema-resources`. To keep that folder, the upgraded record also writes `paths.resources: .schema-resources`.
@@ -149,7 +149,7 @@ A suffix opens with a dot and holds no path separator. A binding is a property n
 
 ### Names of schema files
 
-The optional key `schemas.file_name`, of format 2, fixes the name of each owned schema file before its suffix. Without the key, every name is free. The [conventions of Keystone](https://github.com/esther-poniatowski/keystone/blob/main/docs/internals/cli-conventions.md) state the rule that the key checks, `<unit>.v<N>[.<role>].schema.<ext>`:
+The optional key `schemas.file_name`, of formats 2 and 3, fixes the name of each owned schema file before its suffix. Without the key, every name is free. The [conventions of Keystone](https://github.com/esther-poniatowski/keystone/blob/main/docs/internals/cli-conventions.md) state the rule that the key checks, `<unit>.v<N>[.<role>].schema.<ext>`:
 
 ```yaml
 schemas:
@@ -181,6 +181,44 @@ Kleisis writes these declarations into the generated registry of the owner. A co
 - each `x-` keyword that an owned schema uses at a position of a schema is declared by one of these sources.
 
 A key of `properties`, or of another map of schemas, names a property and not a keyword. The value of a keyword outside JSON Schema, such as `const` or an `x-` keyword, is data, and Kleisis does not search it. A materialized schema is checked in the repository that owns it.
+
+### Retry of sources
+
+Kleisis retries a Git fetch or an artifact download that fails on a transient network error. A failure is transient in three cases:
+
+- the connection to the host or to a proxy cannot open, for example when the name of the host does not resolve or the host refuses the connection;
+- the connection breaks before the transfer completes, for example by a reset, a timeout or an unexpected end of a stream of Transport Layer Security (TLS);
+- a server or a proxy returns the status 502, 503 or 504.
+
+Every other failure is definitive and stops the acquisition at the first attempt, such as the status 404, an absent commit or a digest mismatch. After the last attempt, the final error names the number of attempts and the detail of the last failure.
+
+The section `sources` sets the policy of the network operations for every source of the consumer. To set the section, a configuration declares `_schema: kleisis:configuration@3`. In format 1 or 2, the key `sources` is an unknown field and stops each command with status 2. Each key of the section is optional, and an absent key takes its default value in this block:
+
+```yaml
+sources:
+  retry:
+    attempts: 3
+    first_wait_seconds: 2
+    wait_factor: 2
+  timeout:
+    git_seconds: 120
+    download_seconds: 30
+```
+
+A configuration of format 1 or 2 takes all these defaults.
+
+The key `retry` bounds the attempts. Kleisis waits `first_wait_seconds` after the first failed attempt. Each later wait multiplies the previous wait by `wait_factor`, so the defaults wait 2 and then 4 seconds. The key `attempts` takes an integer of at least 1, and the value 1 disables the retry. The key `first_wait_seconds` takes a number of at least 0, and `wait_factor` a number of at least 1.
+
+The key `timeout` bounds each attempt, whether or not the retry repeats it. The key `git_seconds` bounds each Git fetch, and the key `download_seconds` each artifact download, from the start of the request to the last byte read. Therefore, the network operations of one source last at most `attempts * limit` seconds, besides the waits between them, with `git_seconds` as `limit` for a Git source and `download_seconds` for an artifact source. Each blocking step of a download receives the time left before the deadline:
+
+- the connection to the host, or to the proxy that a proxy variable selects, and its tunnel;
+- the TLS handshake;
+- the request;
+- each read of the status line, the headers and the body.
+
+Name resolution alone takes no timeout in the process of Kleisis. The resolver of the system bounds it instead. Both keys take a number of seconds above 0. The local Git commands of an acquisition open no network connection, so they keep a fixed limit of 120 seconds.
+
+Each command stops with status 2 when a key under `sources` is unknown, or holds a value of another type, outside its bounds or not finite, such as `.inf`. The message names the key. The [retry of sources](docs/adr/source-retries.md) records why Kleisis retries only these failures.
 
 ## Commands
 

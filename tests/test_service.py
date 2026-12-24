@@ -11,13 +11,18 @@ from conftest import CopySourceProvider, concrete_schema, git
 from kleisis.application.materialization import acquire_dependency, materialize_dependencies
 from kleisis.application.service import SchemaClosureService
 from kleisis.domain.models import (
+    DEFAULT_SOURCE_POLICY,
     Dependency,
     GitSource,
     MaterializedDependency,
     Paths,
     ResourceRecord,
+    RetryPolicy,
     Source,
+    SourcePolicy,
+    TimeoutPolicy,
 )
+from kleisis.domain.records import RECORD_FORMAT
 from kleisis.domain.registry import load_registry
 from kleisis.errors import DriftError, RecordError, ReferenceError, RegistryError
 from kleisis.infrastructure.filesystem import copy_tree
@@ -394,8 +399,8 @@ def test_the_record_convention_selects_the_owned_contracts(tmp_path: Path) -> No
 class FailingProvider:
     """Fail after staging begins."""
 
-    def acquire(self, source: Source, destination: Path) -> None:
-        del source, destination
+    def acquire(self, source: Source, destination: Path, *, policy: SourcePolicy) -> None:
+        del source, destination, policy
         raise RegistryError("planted acquisition failure")
 
 
@@ -658,7 +663,8 @@ class MappedSourceProvider:
     def __init__(self, roots: dict[str, Path]):
         self.roots = roots
 
-    def acquire(self, source: Source, destination: Path) -> None:
+    def acquire(self, source: Source, destination: Path, *, policy: SourcePolicy) -> None:
+        del policy
         assert isinstance(source, GitSource)
         shutil.copytree(self.roots[source.commit], destination)
 
@@ -1282,3 +1288,48 @@ def test_an_undeclared_keyword_is_reported_and_a_property_name_is_not(tmp_path: 
         "/x-example",
         "/$defs/label/properties/x-name/x-widget",
     ]
+
+
+def write_source_policy(consumer: Path, sources: str) -> None:
+    """Move the configuration of ``consumer`` to the current format and append ``sources``."""
+    configuration = consumer / "kleisis.yml"
+    text = configuration.read_text(encoding="utf-8").replace(
+        "kleisis:configuration@1", RECORD_FORMAT
+    )
+    configuration.write_text(text + f"sources:\n{sources}", encoding="utf-8")
+
+
+def test_the_configured_retry_policy_reaches_the_source_provider(
+    tmp_path: Path, exact_source: tuple[Path, str]
+) -> None:
+    source, commit = exact_source
+    consumer = tmp_path / "consumer"
+    make_consumer(consumer, commit)
+    write_source_policy(
+        consumer,
+        "  retry:\n    attempts: 1\n    first_wait_seconds: 0\n    wait_factor: 1\n"
+        "  timeout:\n    git_seconds: 5\n    download_seconds: 7.5\n",
+    )
+    provider = CopySourceProvider(source)
+
+    SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
+
+    assert provider.policies == [
+        SourcePolicy(
+            retry=RetryPolicy(attempts=1, first_wait_seconds=0.0, wait_factor=1.0),
+            timeout=TimeoutPolicy(git_seconds=5.0, download_seconds=7.5),
+        )
+    ]
+
+
+def test_a_former_format_gives_the_source_provider_the_default_policy(
+    tmp_path: Path, exact_source: tuple[Path, str]
+) -> None:
+    source, commit = exact_source
+    consumer = tmp_path / "consumer"
+    make_consumer(consumer, commit)
+    provider = CopySourceProvider(source)
+
+    SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
+
+    assert provider.policies == [DEFAULT_SOURCE_POLICY]

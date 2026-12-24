@@ -7,9 +7,10 @@ import io
 import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 import pytest
-from conftest import git
+from conftest import Response, git
 
 from kleisis.domain.models import ArtifactSource, GitSource
 from kleisis.errors import SourceError
@@ -19,22 +20,6 @@ from kleisis.infrastructure.sources import (
     _git_environment,
     _proxy_settings,
 )
-
-
-class Response:
-    """A bounded in-memory HTTP response fixture."""
-
-    def __init__(self, data: bytes):
-        self.data = data
-
-    def __enter__(self) -> Response:
-        return self
-
-    def __exit__(self, *arguments: object) -> None:
-        del arguments
-
-    def read(self, size: int = -1) -> bytes:
-        return self.data if size < 0 else self.data[:size]
 
 
 def zip_bytes(name: str, content: str) -> bytes:
@@ -50,8 +35,8 @@ def test_artifact_provider_verifies_digest_and_extracts(
 ) -> None:
     data = zip_bytes("schemas/item.schema.yaml", "type: string\n")
     monkeypatch.setattr(
-        "kleisis.infrastructure.sources.urllib.request.urlopen",
-        lambda locator, timeout: Response(data),
+        "kleisis.infrastructure.sources._deadline_opener",
+        lambda remaining: SimpleNamespace(open=lambda locator, timeout: Response(data)),
     )
     source = ArtifactSource(
         kind="artifact",
@@ -73,8 +58,8 @@ def test_artifact_provider_rejects_path_traversal(
 ) -> None:
     data = zip_bytes("../escape", "invalid")
     monkeypatch.setattr(
-        "kleisis.infrastructure.sources.urllib.request.urlopen",
-        lambda locator, timeout: Response(data),
+        "kleisis.infrastructure.sources._deadline_opener",
+        lambda remaining: SimpleNamespace(open=lambda locator, timeout: Response(data)),
     )
     source = ArtifactSource(
         kind="artifact",

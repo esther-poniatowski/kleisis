@@ -4,8 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from kleisis.domain.models import safe_relative_path
-from kleisis.domain.records import RECORD_FORMAT, load_resource_record
+from kleisis.domain.models import (
+    DEFAULT_RETRY,
+    DEFAULT_TIMEOUT,
+    RetryPolicy,
+    TimeoutPolicy,
+    safe_relative_path,
+)
+from kleisis.domain.records import RECORD_FORMAT, RECORD_FORMATS, load_resource_record
 from kleisis.errors import RecordError
 from kleisis.findings import KeyPath
 
@@ -428,3 +434,190 @@ def test_a_configuration_that_is_no_mapping_concerns_the_whole_file(tmp_path: Pa
     with pytest.raises(RecordError, match="configuration must be a mapping") as caught:
         load_resource_record(write_record(tmp_path, "- a list\n"))
     assert caught.value.findings[0].locus == ""
+
+
+FORMAT_HEADERS = [HEADER.replace(RECORD_FORMAT, declared) for declared in RECORD_FORMATS]
+"""The header of a configuration in each format that Kleisis reads, oldest first."""
+
+
+@pytest.mark.parametrize("header", FORMAT_HEADERS)
+def test_a_configuration_without_retry_keys_takes_the_default_policy(
+    tmp_path: Path, header: str
+) -> None:
+    record = load_resource_record(write_record(tmp_path, header))
+
+    assert record.sources.retry == DEFAULT_RETRY
+    assert (
+        record.sources.retry.attempts,
+        record.sources.retry.first_wait_seconds,
+        record.sources.retry.wait_factor,
+    ) == (
+        3,
+        2.0,
+        2.0,
+    )
+
+
+def test_format_3_reads_the_retry_policy_of_the_sources(tmp_path: Path) -> None:
+    body = (
+        HEADER
+        + "sources:\n  retry:\n    attempts: 5\n    first_wait_seconds: 0.5\n    wait_factor: 3\n"
+    )
+
+    record = load_resource_record(write_record(tmp_path, body))
+
+    assert record.sources.retry == RetryPolicy(attempts=5, first_wait_seconds=0.5, wait_factor=3.0)
+
+
+@pytest.mark.parametrize(
+    ("sources", "expected"),
+    [
+        ("sources: {}\n", DEFAULT_RETRY),
+        ("sources:\n  retry: {}\n", DEFAULT_RETRY),
+        ("sources:\n  retry:\n    attempts: 1\n", RetryPolicy(attempts=1)),
+        ("sources:\n  retry:\n    first_wait_seconds: 0\n", RetryPolicy(first_wait_seconds=0.0)),
+        ("sources:\n  retry:\n    wait_factor: 1\n", RetryPolicy(wait_factor=1.0)),
+    ],
+)
+def test_an_absent_retry_key_keeps_its_default(
+    tmp_path: Path, sources: str, expected: RetryPolicy
+) -> None:
+    assert load_resource_record(write_record(tmp_path, HEADER + sources)).sources.retry == expected
+
+
+@pytest.mark.parametrize("former", RECORD_FORMATS[:-1])
+def test_a_former_format_rejects_the_retry_keys(tmp_path: Path, former: str) -> None:
+    body = HEADER.replace(RECORD_FORMAT, former) + "sources:\n  retry:\n    attempts: 1\n"
+
+    with pytest.raises(RecordError, match="unknown fields: sources") as caught:
+        load_resource_record(write_record(tmp_path, body))
+    assert caught.value.exit_status == 2
+
+
+@pytest.mark.parametrize(
+    ("sources", "locus", "message"),
+    [
+        ("sources: []\n", "/sources", "must be a mapping"),
+        ("sources:\n  limits: 3\n", "/sources", "unknown fields: limits"),
+        ("sources:\n  retry: 3\n", "/sources/retry", "must be a mapping"),
+        ("sources:\n  retry:\n    pause: 3\n", "/sources/retry", "unknown fields: pause"),
+        ("sources:\n  retry:\n    attempts: 0\n", "/sources/retry/attempts", "at least 1"),
+        ("sources:\n  retry:\n    attempts: -2\n", "/sources/retry/attempts", "at least 1"),
+        ("sources:\n  retry:\n    attempts: 2.5\n", "/sources/retry/attempts", "an integer"),
+        ("sources:\n  retry:\n    attempts: true\n", "/sources/retry/attempts", "an integer"),
+        ("sources:\n  retry:\n    attempts: '3'\n", "/sources/retry/attempts", "an integer"),
+        (
+            "sources:\n  retry:\n    first_wait_seconds: -1\n",
+            "/sources/retry/first_wait_seconds",
+            "at least 0",
+        ),
+        (
+            "sources:\n  retry:\n    first_wait_seconds: false\n",
+            "/sources/retry/first_wait_seconds",
+            "a number",
+        ),
+        ("sources:\n  retry:\n    wait_factor: 0.5\n", "/sources/retry/wait_factor", "at least 1"),
+        ("sources:\n  retry:\n    wait_factor: two\n", "/sources/retry/wait_factor", "a number"),
+    ],
+)
+def test_an_invalid_retry_value_names_its_key(
+    tmp_path: Path, sources: str, locus: str, message: str
+) -> None:
+    with pytest.raises(RecordError, match=message) as caught:
+        load_resource_record(write_record(tmp_path, HEADER + sources))
+    assert caught.value.exit_status == 2
+    assert caught.value.findings[0].locus == locus
+    assert str(caught.value).startswith(f"{locus[1:].replace('/', '.')} ")
+
+
+NUMERIC_KEYS = [
+    ("retry", "attempts", "an integer of at least 1"),
+    ("retry", "first_wait_seconds", "a number of at least 0"),
+    ("retry", "wait_factor", "a number of at least 1"),
+    ("timeout", "git_seconds", "a number of seconds above 0"),
+    ("timeout", "download_seconds", "a number of seconds above 0"),
+]
+"""Each numeric key of ``sources``, by its section and its name, with what it requires."""
+
+
+@pytest.mark.parametrize("number", [".inf", "-.inf", ".nan"])
+@pytest.mark.parametrize(("section", "key", "requirement"), NUMERIC_KEYS)
+def test_a_number_that_is_not_finite_names_its_key_and_its_bound(
+    tmp_path: Path, number: str, section: str, key: str, requirement: str
+) -> None:
+    body = HEADER + f"sources:\n  {section}:\n    {key}: {number}\n"
+
+    with pytest.raises(RecordError) as caught:
+        load_resource_record(write_record(tmp_path, body))
+
+    assert str(caught.value).startswith(f"sources.{section}.{key} must be {requirement}")
+    assert str(caught.value).endswith("it holds a number that is not finite")
+    assert caught.value.exit_status == 2
+    assert caught.value.findings[0].locus == f"/sources/{section}/{key}"
+
+
+def test_a_number_that_is_not_finite_elsewhere_names_its_key(tmp_path: Path) -> None:
+    body = HEADER + "keywords:\n  x-limit: .inf\n"
+
+    with pytest.raises(RecordError, match="must be a finite number") as caught:
+        load_resource_record(write_record(tmp_path, body))
+
+    assert caught.value.findings[0].locus == "/keywords/x-limit"
+
+
+@pytest.mark.parametrize("header", FORMAT_HEADERS)
+def test_a_configuration_without_timeout_keys_takes_the_default_limits(
+    tmp_path: Path, header: str
+) -> None:
+    record = load_resource_record(write_record(tmp_path, header))
+
+    assert record.sources.timeout == DEFAULT_TIMEOUT == TimeoutPolicy(120.0, 30.0)
+
+
+@pytest.mark.parametrize(
+    ("timeout", "expected"),
+    [
+        ("  timeout: {}\n", DEFAULT_TIMEOUT),
+        ("  timeout:\n    git_seconds: 600\n", TimeoutPolicy(git_seconds=600.0)),
+        ("  timeout:\n    download_seconds: 0.5\n", TimeoutPolicy(download_seconds=0.5)),
+        (
+            "  timeout:\n    git_seconds: 60\n    download_seconds: 10\n",
+            TimeoutPolicy(git_seconds=60.0, download_seconds=10.0),
+        ),
+    ],
+)
+def test_format_3_reads_the_time_limits_of_the_sources(
+    tmp_path: Path, timeout: str, expected: TimeoutPolicy
+) -> None:
+    record = load_resource_record(write_record(tmp_path, HEADER + "sources:\n" + timeout))
+
+    assert record.sources.timeout == expected
+    assert record.sources.retry == DEFAULT_RETRY
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "true", "'30'", "[30]"])
+@pytest.mark.parametrize("key", ["git_seconds", "download_seconds"])
+def test_an_invalid_time_limit_names_its_key(tmp_path: Path, key: str, value: str) -> None:
+    body = HEADER + f"sources:\n  timeout:\n    {key}: {value}\n"
+
+    with pytest.raises(RecordError) as caught:
+        load_resource_record(write_record(tmp_path, body))
+
+    assert str(caught.value) == f"sources.timeout.{key} must be a number of seconds above 0"
+    assert caught.value.exit_status == 2
+    assert caught.value.findings[0].locus == f"/sources/timeout/{key}"
+
+
+@pytest.mark.parametrize(
+    ("timeout", "locus", "message"),
+    [
+        ("  timeout: 30\n", "/sources/timeout", "must be a mapping"),
+        ("  timeout:\n    http_seconds: 30\n", "/sources/timeout", "unknown fields: http_seconds"),
+    ],
+)
+def test_an_invalid_timeout_section_names_its_key(
+    tmp_path: Path, timeout: str, locus: str, message: str
+) -> None:
+    with pytest.raises(RecordError, match=message) as caught:
+        load_resource_record(write_record(tmp_path, HEADER + "sources:\n" + timeout))
+    assert caught.value.findings[0].locus == locus

@@ -14,7 +14,7 @@ The decision has five parts: a new format of the configuration, the form of the 
 
 ### Format 2 of the configuration
 
-The key belongs to the format `kleisis:configuration@2`, published in the new file `specs/schemas/configuration.v2.schema.json`. Format 2 holds every key of format 1, and adds `schemas.file_name`. Kleisis reads both formats. A configuration of format 1 is read as before, and the key `file_name` under `schemas` is an unknown field there. A message that asks for a format names format 2, and names format 1 as the former format.
+The key belongs to the format `kleisis:configuration@2`, published in the new file `specs/schemas/configuration.v2.schema.json`. Format 2 holds every key of format 1, and adds `schemas.file_name`. Kleisis reads both formats. A configuration of format 1 is read as before, and the key `file_name` under `schemas` is an unknown field there. A message that asks for a format names format 2, and names format 1 as the former format, until format 3 replaces this rule, as [Retry of sources](source-retries.md) states.
 
 ### Form of the key
 

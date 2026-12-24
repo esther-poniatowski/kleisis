@@ -1,5 +1,5 @@
 # Configuration of Kleisis for its own schemas, which it publishes under absolute identifiers.
-_schema: kleisis:configuration@2
+_schema: kleisis:configuration@3
 
 paths:
   owned_schemas: specs/schemas
@@ -13,4 +13,5 @@ schemas:
 exports:
   - kleisis:configuration@1
   - kleisis:configuration@2
+  - kleisis:configuration@3
   - kleisis:schema-registry@2

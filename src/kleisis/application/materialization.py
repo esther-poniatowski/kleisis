@@ -111,7 +111,7 @@ def acquire_dependency(
     """
     dependency = record.dependencies[dependency_index]
     source_root = work_root / dependency.id
-    source_provider.acquire(dependency.source, source_root)
+    source_provider.acquire(dependency.source, source_root, policy=record.sources)
     source_registry_path = resolve_inside(
         source_root,
         dependency.registry,

@@ -168,6 +168,121 @@ class Project:
     required: bool = True
 
 
+MIN_ATTEMPTS = 1
+"""The fewest attempts of a network operation; one attempt disables the retry."""
+MIN_WAIT_FACTOR = 1.0
+"""The smallest growth factor of the waits, which keeps each wait at least as long as the last."""
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """Bound the attempts of a network operation that fails on a transient error.
+
+    The configuration sets the policy under ``sources.retry`` in format 3; every earlier format,
+    and a format 3 that omits a key, takes the default of that key.
+
+    Parameters
+    ----------
+    attempts : int
+        The number of attempts, at least ``MIN_ATTEMPTS``.
+    first_wait_seconds : float
+        The wait after the first failed attempt, at least 0.
+    wait_factor : float
+        The factor by which each later wait grows, at least ``MIN_WAIT_FACTOR``.
+
+    Raises
+    ------
+    ValueError
+        If a value lies below its bound.
+
+    Examples
+    --------
+    >>> policy = RetryPolicy()
+    >>> [policy.wait(attempt) for attempt in range(1, policy.attempts)]
+    [2.0, 4.0]
+    >>> RetryPolicy(attempts=4, first_wait_seconds=1.0, wait_factor=3.0).wait(3)
+    9.0
+    """
+
+    attempts: int = 3
+    first_wait_seconds: float = 2.0
+    wait_factor: float = 2.0
+
+    def __post_init__(self) -> None:
+        if self.attempts < MIN_ATTEMPTS:
+            raise ValueError(f"a retry needs at least {MIN_ATTEMPTS} attempt, not {self.attempts}")
+        if self.first_wait_seconds < 0:
+            raise ValueError(f"a retry wait cannot be negative: {self.first_wait_seconds}")
+        if self.wait_factor < MIN_WAIT_FACTOR:
+            raise ValueError(
+                f"the wait factor must be at least {MIN_WAIT_FACTOR}, not {self.wait_factor}"
+            )
+
+    def wait(self, attempt: int) -> float:
+        """Return the seconds to wait after the failed attempt number ``attempt``, from 1."""
+        return float(self.first_wait_seconds * self.wait_factor ** (attempt - 1))
+
+
+DEFAULT_RETRY = RetryPolicy()
+"""The retry policy of a configuration that sets none."""
+
+
+@dataclass(frozen=True)
+class TimeoutPolicy:
+    """Bound each attempt of a network operation, whether or not the retry repeats it.
+
+    The configuration sets the limits under ``sources.timeout`` in format 3.
+
+    Parameters
+    ----------
+    git_seconds : float
+        The longest run of one Git fetch, above 0.
+    download_seconds : float
+        The longest run of one artifact download, above 0, from the start of the request to the
+        last byte read, except the name resolution, which the resolver of the system bounds.
+
+    Raises
+    ------
+    ValueError
+        If a limit is not above 0.
+
+    Examples
+    --------
+    >>> TimeoutPolicy()
+    TimeoutPolicy(git_seconds=120.0, download_seconds=30.0)
+    """
+
+    git_seconds: float = 120.0
+    download_seconds: float = 30.0
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("git_seconds", self.git_seconds),
+            ("download_seconds", self.download_seconds),
+        ):
+            if not value > 0:
+                raise ValueError(f"the time limit {name} must be above 0, not {value}")
+
+
+DEFAULT_TIMEOUT = TimeoutPolicy()
+"""The time limits of a configuration that sets none."""
+
+
+@dataclass(frozen=True)
+class SourcePolicy:
+    """Govern the network operations that acquire every source of a consumer.
+
+    The section ``sources`` of the configuration, in format 3, holds both policies.
+    """
+
+    retry: RetryPolicy = DEFAULT_RETRY
+    timeout: TimeoutPolicy = DEFAULT_TIMEOUT
+
+
+DEFAULT_SOURCE_POLICY = SourcePolicy()
+"""The policy of the sources of a configuration that sets none."""
+
+
 @dataclass(frozen=True)
 class ResourceRecord:
     """The complete source declaration for one consumer repository, read from `kleisis.yml`."""
@@ -179,6 +294,8 @@ class ResourceRecord:
     projects: tuple[Project, ...] = ()
     keywords: dict[str, str] = field(default_factory=dict)
     """The `x-` keywords that the consumer declares, each with its description."""
+    sources: SourcePolicy = DEFAULT_SOURCE_POLICY
+    """The policy of the network operations that acquire every source."""
 
 
 @dataclass(frozen=True)

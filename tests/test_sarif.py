@@ -27,7 +27,8 @@ import kleisis.application.service as service_module
 from kleisis import __version__
 from kleisis.application.service import SchemaClosureService
 from kleisis.cli import main
-from kleisis.domain.models import Source
+from kleisis.domain.models import Source, SourcePolicy
+from kleisis.domain.records import RECORD_FORMAT
 from kleisis.errors import SourceError
 from kleisis.findings import (
     REFERENCE_UNRESOLVED,
@@ -93,8 +94,8 @@ def use_provider(monkeypatch: pytest.MonkeyPatch, provider: object) -> None:
 class FailingSourceProvider:
     """Fail to acquire every source."""
 
-    def acquire(self, source: Source, destination: Path) -> None:
-        del source, destination
+    def acquire(self, source: Source, destination: Path, *, policy: SourcePolicy) -> None:
+        del source, destination, policy
         raise SourceError("planted acquisition failure")
 
 
@@ -822,7 +823,7 @@ def test_record_without_its_format_identifier_stops_with_status_2(
     assert violations(log) == []
     assert identities(log) == [f"kleisis|record/invalid|{RECORD}|{locus}"]
     assert run_main(["validate", "--root", str(root)]) == 2
-    assert "_schema: kleisis:configuration@2" in capsys.readouterr().err
+    assert f"_schema: {RECORD_FORMAT}" in capsys.readouterr().err
 
 
 def test_every_scenario_rule_and_every_catalogued_rule_agree() -> None:
