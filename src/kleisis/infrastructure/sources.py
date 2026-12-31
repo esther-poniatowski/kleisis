@@ -31,8 +31,8 @@ from kleisis.domain.models import (
     Source,
     SourcePolicy,
 )
-from kleisis.errors import SourceError, report_os_error
-from kleisis.findings import reported_path
+from kleisis.errors import AcquisitionError, AcquisitionIOError, SourceError
+from kleisis.findings import Diagnostic
 
 _MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
 _MAX_EXPANDED_BYTES = 256 * 1024 * 1024
@@ -174,7 +174,9 @@ def _run_attempts[T](
         except _TransientFailure as exc:
             if attempt == retry.attempts:
                 plural = "s" if retry.attempts != 1 else ""
-                raise SourceError(f"{exc} (after {retry.attempts} attempt{plural})") from exc
+                raise SourceError(
+                    Diagnostic("{} (after {} attempt{})", (exc.diagnostic, retry.attempts, plural))
+                ) from exc
             sleep(retry.wait(attempt))
     raise AssertionError("unreachable: the last attempt returns or raises")  # pragma: no cover
 
@@ -209,7 +211,12 @@ class ExactSourceProvider:
         operations of the acquisition, and the attempts that follow a transient failure.
         """
         if isinstance(source, GitSource):
-            _acquire_git(source, destination, policy, self.sleep)
+            try:
+                _acquire_git(source, destination, policy, self.sleep)
+            except AcquisitionError:
+                raise
+            except SourceError as exc:
+                raise AcquisitionError("Git source acquisition failed", exc.diagnostic) from exc
         elif isinstance(source, ArtifactSource):
             _acquire_artifact(source, destination, policy, self.sleep, self.monotonic)
         else:  # pragma: no cover - closed by the Source union
@@ -391,11 +398,14 @@ def _ambient_git_configuration() -> list[tuple[str, str, str]]:
             timeout=_GIT_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise SourceError(f"Git configuration could not be read: {exc}") from exc
+        raise SourceError(_git_diagnostic("config", exc)) from exc
     if completed.returncode == 1:
         return []
     if completed.returncode != 0:
-        raise SourceError(f"Git configuration could not be read: {completed.stderr.strip()}")
+        try:
+            completed.check_returncode()
+        except subprocess.CalledProcessError as exc:
+            raise SourceError(_git_diagnostic("config", exc)) from exc
     fields = completed.stdout.removesuffix("\0").split("\0") if completed.stdout else []
     try:
         pairs = list(zip(fields[0::2], fields[1::2], strict=True))
@@ -440,6 +450,28 @@ def _git_environment(
         environment[f"GIT_CONFIG_KEY_{index}"] = key
         environment[f"GIT_CONFIG_VALUE_{index}"] = value
     return environment
+
+
+def _git_diagnostic(
+    command: str, error: OSError | subprocess.CalledProcessError | subprocess.TimeoutExpired
+) -> Diagnostic:
+    """Report stable facts from Git, leaving free-form stderr on the original exception."""
+    if isinstance(error, subprocess.TimeoutExpired):
+        return Diagnostic("git {} timed out", (command,))
+    if isinstance(error, OSError):
+        return Diagnostic("cannot run git {}: {}", (command, error.strerror or "OS error"))
+    stderr = (error.stderr or "").lower()
+    statuses = [code for code in _REPORTED_HTTP_STATUS.findall(stderr) if int(code) >= 400]
+    if statuses:
+        return Diagnostic("git {} reported HTTP {}", (command, ", ".join(statuses)))
+    if "couldn't find remote ref" in stderr or "not our ref" in stderr:
+        return Diagnostic("git {} could not find the requested commit", (command,))
+    if "authentication failed" in stderr:
+        return Diagnostic("git {} authentication failed", (command,))
+    for pattern in _TRANSIENT_GIT_PATTERNS:
+        if pattern in stderr:
+            return Diagnostic("git {} failed: {}", (command, pattern))
+    return Diagnostic("git {} exited with status {}", (command, error.returncode))
 
 
 def _run_git(
@@ -490,16 +522,8 @@ def _run_git(
             timeout=timeout,
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        if isinstance(exc, OSError):
-            report_os_error(exc)
-        detail = (
-            exc.stderr.strip()
-            if isinstance(exc, subprocess.CalledProcessError) and exc.stderr
-            else str(exc)
-        )
-        # Git supplies its working directory in free-form stderr, without a filename field.
-        detail = detail.replace(str(cwd), reported_path(cwd))
-        message = f"Git source acquisition failed: {detail}"
+        command = "archive" if arguments[0] == "--literal-pathspecs" else arguments[0]
+        message = _git_diagnostic(command, exc)
         if network and _is_transient_git_failure(exc):
             raise _TransientFailure(message) from exc
         raise SourceError(message) from exc
@@ -517,7 +541,10 @@ def _fetch_commit(
     the repository of an earlier attempt and starts again from ``git init``.
     """
     shutil.rmtree(repository, ignore_errors=True)
-    repository.mkdir(parents=True)
+    try:
+        repository.mkdir(parents=True)
+    except OSError as exc:
+        raise AcquisitionIOError("cannot create the temporary Git checkout", exc) from exc
     _run_git(["init", "--bare", "--quiet"], repository, environment)
     _run_git(["remote", "add", "origin", source.repository], repository, environment)
     _run_git(
@@ -899,7 +926,10 @@ def _acquire_artifact(
         raise SourceError(f"artifact digest is {actual}, expected {source.sha256}")
     destination.mkdir(parents=True)
     archive = destination.parent / "source-archive"
-    archive.write_bytes(data)
+    try:
+        archive.write_bytes(data)
+    except OSError as exc:
+        raise AcquisitionIOError("cannot write the temporary archive", exc) from exc
     try:
         if zipfile.is_zipfile(archive):
             _extract_zip(archive, destination)

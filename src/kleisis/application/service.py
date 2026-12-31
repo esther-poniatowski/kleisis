@@ -19,7 +19,7 @@ from kleisis.application.materialization import (
 )
 from kleisis.application.ports import SourceProvider
 from kleisis.domain.documents import load_document
-from kleisis.domain.file_names import file_name_findings
+from kleisis.domain.file_names import pending_file_names
 from kleisis.domain.keywords import used_keywords
 from kleisis.domain.models import (
     FORMER_RESOURCES,
@@ -39,10 +39,10 @@ from kleisis.domain.registry import (
 )
 from kleisis.errors import (
     DriftError,
+    FilesystemFailure,
     RecordError,
     RegistryError,
     SchemaClosureError,
-    report_os_error,
 )
 from kleisis.findings import (
     CONTRACT_DUPLICATE,
@@ -54,6 +54,7 @@ from kleisis.findings import (
     KEYWORD_DUPLICATE,
     KEYWORD_UNDECLARED,
     RECORD_PATH_OVERLAP,
+    Diagnostic,
     Finding,
     complete,
     pointer,
@@ -127,22 +128,26 @@ def _former_targets(root: Path, registry_target: Path) -> set[Path] | None:
 
 
 @contextmanager
-def _relocated(roots: Sequence[tuple[Path, PurePosixPath]]) -> Iterator[None]:
+def _relocated(
+    roots: Sequence[tuple[Path, PurePosixPath]],
+) -> Iterator[Sequence[tuple[Path, PurePosixPath]]]:
     """Use the same repository paths for messages and subjects below ``roots``."""
     ordered = sorted(
         ((base.resolve(), target) for base, target in roots),
         key=lambda root: len(root[0].parts),
         reverse=True,
     )
-    with reporting_paths(ordered):
+    with reporting_paths(ordered) as combined:
         try:
-            yield
+            yield combined
         except SchemaClosureError as exc:
+            exc.render(combined)
             exc.map_findings(lambda finding: relocate(finding, ordered))
             raise
-        except OSError as exc:
-            report_os_error(exc)
+        except FilesystemFailure:
             raise
+        except OSError as exc:
+            raise FilesystemFailure(exc, combined) from exc
 
 
 class SchemaClosureService:
@@ -214,11 +219,11 @@ class SchemaClosureService:
         return record
 
     @contextmanager
-    def _reported(self, project_root: Path) -> Iterator[None]:
+    def _reported(self, project_root: Path) -> Iterator[Sequence[tuple[Path, PurePosixPath]]]:
         """Give each failure of a command a repository-relative subject."""
         try:
-            with _relocated([(project_root, PurePosixPath("."))]):
-                yield
+            with _relocated([(project_root, PurePosixPath("."))]) as roots:
+                yield roots
         except SchemaClosureError as exc:
             exc.map_findings(lambda finding: complete(finding, self.record_path))
             raise
@@ -245,11 +250,14 @@ class SchemaClosureService:
         except SchemaClosureError as exc:
             exc.locate(self.record_path)
             raise
-        misnamed = file_name_findings(owned_root, record.schemas)
+        misnamed = pending_file_names(owned_root, record.schemas)
         if misnamed:
             raise RegistryError(
-                "owned schema files depart from the pattern schemas.file_name: "
-                + "; ".join(finding.message for finding in misnamed),
+                Diagnostic(
+                    "owned schema files depart from the pattern schemas.file_name: "
+                    + "; ".join("{}" for _ in misnamed),
+                    tuple(finding.message for finding in misnamed),
+                ),
                 findings=misnamed,
             )
         undeclared_exports = sorted(set(record.exports) - set(owned))
@@ -569,7 +577,7 @@ class SchemaClosureService:
         holds one finding per output that differs.
         """
         root = project_root.resolve()
-        with self._reported(root):
+        with self._reported(root) as roots:
             record = self.load(root)
             candidate = self.build(root, staging_parent=Path(tempfile.gettempdir()).resolve())
             resources_target = resolve_inside(root, record.paths.resources, "paths.resources")
@@ -581,6 +589,7 @@ class SchemaClosureService:
                 try:
                     actual_resources = tree_manifest(resources_target)
                 except DriftError as exc:
+                    exc.render(roots)
                     problems.extend(exc.findings)
                 else:
                     if actual_resources != expected_resources:

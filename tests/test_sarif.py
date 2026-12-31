@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -545,7 +547,11 @@ def test_failure_log_is_repeatable(
     output = tmp_path / "findings.sarif"
     arguments = [command, "--root", str(root), "--format", "sarif", "--output", str(output)]
     logs = []
-    for _ in range(2):
+    for parent in (tmp_path / "first", tmp_path / "second"):
+        parent.mkdir()
+        monkeypatch.setattr(
+            service_module.tempfile, "gettempdir", lambda parent=parent: str(parent)
+        )
         assert run_main(arguments) == (2 if rule in RECORD_RULES else 1)
         captured = capsys.readouterr()
         data = output.read_bytes()
@@ -554,7 +560,15 @@ def test_failure_log_is_repeatable(
         assert identities(log) == expected
         assert "kleisis-stage-" not in captured.err
         assert b"kleisis-stage-" not in data
+        assert str(parent).encode() not in data
         assert str(root).encode() not in data
+        if rule == "reference/leaves-source":
+            message = (
+                "In specs/schemas/owned.schema.yaml, "
+                "$ref '../../../outside.schema.yaml' leaves its source"
+            )
+            assert log["runs"][0]["results"][0]["message"]["text"] == message
+            assert captured.err == f"kleisis: {message}\n"
         logs.append(data)
     assert logs[0] == logs[1]
 
@@ -606,6 +620,131 @@ def test_filesystem_failure_names_both_repository_paths(
     assert reason.count(".kleisis/resources/") == 2
 
 
+@pytest.mark.parametrize("command", ["validate", "check"])
+def test_external_file_is_distinct_from_repository_root(
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Keep the original OS filenames and describe the external file in the notification."""
+    root = two_sources(NOTE)(tmp_path, monkeypatch)
+    original = OSError(13, "Permission denied", root, None, tmp_path / "external")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise original
+
+    monkeypatch.setattr("kleisis.application.materialization.copy_file", fail)
+    status, log = run_sarif(capsys, command, root)
+    assert status == 1
+    assert violations(log) == []
+    assert identities(log) == []
+    assert stop_reason(log) == (
+        "filesystem operation failed: [Errno 13] Permission denied: "
+        ". -> a file outside the repository"
+    )
+    assert original.filename == root
+    assert original.filename2 == tmp_path / "external"
+
+
+@pytest.mark.parametrize("command", ["validate", "check"])
+@pytest.mark.parametrize("operation", ["checkout", "archive"])
+def test_temporary_file_failure_names_operation_and_dependency(
+    command: str,
+    operation: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed temporary write ends the invocation without assigning a file identity."""
+    root = tmp_path / "consumer"
+    make_consumer(root, "a" * 40)
+    if operation == "checkout":
+        mkdir = Path.mkdir
+
+        def fail_checkout(path: Path, *args: Any, **kwargs: Any) -> None:
+            if path.name == "shared.git":
+                raise PermissionError(13, "Permission denied", path)
+            mkdir(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "mkdir", fail_checkout)
+        expected = (
+            "cannot create the temporary Git checkout for dependency shared: Permission denied"
+        )
+    else:
+        data = b"fixture"
+        replace_in(
+            root / "kleisis.yml",
+            "kind: git\n      repository: https://example.invalid/source.git\n"
+            f"      commit: {'a' * 40}",
+            "kind: artifact\n      locator: https://example.invalid/source.zip\n"
+            f"      source_commit: {'a' * 40}\n      sha256: {hashlib.sha256(data).hexdigest()}",
+        )
+        monkeypatch.setattr("kleisis.infrastructure.sources._artifact_bytes", lambda *args: data)
+
+        def fail_archive(path: Path, contents: bytes) -> int:
+            raise OSError(28, "No space left on device", path)
+
+        monkeypatch.setattr(Path, "write_bytes", fail_archive)
+        expected = (
+            "cannot write the temporary archive for dependency shared: No space left on device"
+        )
+
+    status, log = run_sarif(capsys, command, root)
+    assert status == 1
+    assert violations(log) == []
+    assert identities(log) == []
+    assert stop_reason(log) == f"filesystem operation failed: {expected}"
+
+
+@pytest.mark.parametrize("command", ["validate", "check"])
+def test_git_diagnostic_keeps_raw_stderr_only_in_the_cause(
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Git can name both its checkout and an archive outside the checkout."""
+    root = tmp_path / "consumer"
+    make_consumer(root, "a" * 40)
+
+    def git(arguments: list[str], *, cwd: Path, **options: Any) -> Any:
+        if arguments[1] == "config":
+            return subprocess.CompletedProcess(arguments, 1, "", "")
+        detail = f"fatal: cannot move {cwd}/config to {cwd.parent}/shared.tar"
+        raise subprocess.CalledProcessError(128, arguments, stderr=detail)
+
+    monkeypatch.setattr("kleisis.infrastructure.sources.subprocess.run", git)
+    logs = []
+    for parent in (tmp_path / "first", tmp_path / "second"):
+        parent.mkdir()
+        monkeypatch.setattr(
+            service_module.tempfile, "gettempdir", lambda parent=parent: str(parent)
+        )
+        with pytest.raises(SystemExit) as stopped:
+            main([command, "--root", str(root), "--format", "sarif"])
+        assert stopped.value.code == 1
+        failure = stopped.value.__cause__
+        assert isinstance(failure, SourceError)
+        cause = failure.__cause__
+        while isinstance(cause, SourceError):
+            cause = cause.__cause__
+        assert isinstance(cause, subprocess.CalledProcessError)
+        assert str(parent) in cause.stderr
+        assert "shared.tar" in cause.stderr
+        captured = capsys.readouterr()
+        log = json.loads(captured.out)
+        assert violations(log) == []
+        assert identities(log) == SCENARIOS["source/unavailable"][1]
+        message = (
+            "Git source acquisition failed for dependency shared: git init exited with status 128"
+        )
+        assert log["runs"][0]["results"][0]["message"]["text"] == message
+        assert captured.err == f"kleisis: {message}\n"
+        logs.append(captured.out.encode())
+    assert logs[0] == logs[1]
+
+
 @pytest.mark.parametrize("rule", sorted(SCENARIOS))
 def test_validation_failure_yields_one_conforming_result_per_failure(
     rule: str,
@@ -652,6 +791,25 @@ def test_drift_of_each_output_yields_its_own_result(
         for result in log["runs"][0]["results"]
     ]
     assert uris == [".kleisis/resources/", "specs/schema-registry.yml"]
+
+
+def test_absent_resources_keep_their_path_when_combined_with_registry_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The check collects a directory error before reporting both outputs."""
+    root = two_sources(NOTE)(tmp_path, monkeypatch)
+    replace_in(root / "kleisis.yml", "paths:\n", "paths:\n  resources: generated/files\n")
+    status, log = run_sarif(capsys, "check", root)
+    assert status == 1
+    assert violations(log) == []
+    assert identities(log) == [
+        "kleisis|drift/resources|path:generated/files/",
+        "kleisis|drift/registry|path:specs/schema-registry.yml",
+    ]
+    assert invocation(log) == {"executionSuccessful": True}
+    assert log["runs"][0]["results"][0]["message"]["text"] == (
+        "generated resource directory is absent: generated/files"
+    )
 
 
 def test_absent_registry_is_drift(

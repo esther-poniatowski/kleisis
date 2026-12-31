@@ -11,8 +11,8 @@ from typing import Any
 
 import yaml
 
-from kleisis.errors import report_os_error
-from kleisis.findings import reported_path
+from kleisis.errors import os_diagnostic
+from kleisis.findings import Diagnostic, parser_path
 
 MERGE_TAG = "tag:yaml.org,2002:merge"
 
@@ -100,7 +100,12 @@ class _YamlStream(StringIO):
 
     def __init__(self, path: Path) -> None:
         super().__init__(path.read_text(encoding="utf-8"))
-        self.name = reported_path(path)
+        self.name = parser_path(path)
+
+
+def read_error(error: Exception) -> str | Diagnostic:
+    """Keep OS filenames separate from the parser's already named marks."""
+    return os_diagnostic(error) if isinstance(error, OSError) else str(error)
 
 
 def load_document(path: Path) -> Any:
@@ -113,15 +118,11 @@ def load_document(path: Path) -> Any:
     ValueError
         If the document holds another value that JSON cannot represent.
     """
-    try:
-        if path.suffix.lower() == ".json":
-            value = json.loads(path.read_text(encoding="utf-8"))
-        else:
-            with _YamlStream(path) as stream:
-                value = yaml.load(stream, Loader=UniqueKeyLoader)
-    except OSError as exc:
-        report_os_error(exc)
-        raise
+    if path.suffix.lower() == ".json":
+        value = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        with _YamlStream(path) as stream:
+            value = yaml.load(stream, Loader=UniqueKeyLoader)
     try:
         json.dumps(value, allow_nan=False)
     except ValueError:

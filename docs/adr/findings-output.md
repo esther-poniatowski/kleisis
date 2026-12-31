@@ -54,11 +54,15 @@ An entrypoint that designates no regular file is reported with `reference/target
 
 ### Subject and locus
 
-The resource of a result is `path:<path>`, relative to the root of the consumer repository. Messages name files and folders by the same repository-relative paths as resources (amended on 2026-12-31). The service relocates each staging path to that root:
+The resource of a result is `path:<path>`, relative to the root of the consumer repository. Messages name files and folders by the same repository-relative paths as resources (amended on 2026-12-31). The service maps each file with a repository location to that root (amended on 2026-12-31):
 
 - a file of the candidate repository keeps its repository path;
 - a file of a dependency source is reported at the path where the closure materializes it, `<resources>/<dependency>/<path>`. This holds even when the failure prevents the materialization, so the identity does not depend on the progress of the run;
 - a file of a child project keeps its path below the child checkout.
+
+When a reference leaves its source, the message names the referring file and quotes the `$ref` as written (amended on 2026-12-31). For a temporary file with no repository location, the message names the failed operation and the dependency when known (amended on 2026-12-31). When only an external filename is available, the message identifies it as a file outside the repository (amended on 2026-12-31).
+
+The service formats path fields with the same mapping as subjects and supplies the mapped name to the YAML parser for its marks (amended on 2026-12-31). A Git failure names the dependency and the failed command when known, with the recognized cause or the exit status. The original Git diagnostic remains in the exception cause (amended on 2026-12-31).
 
 A `$ref` is named by the locus `link:<$ref as written>`, the typed locus of the profile for a link target. The locus of a key path is a JSON Pointer. An entry of a list keyed by an identifier, such as a dependency, an export or a selected contract, is named by the pointer of the list and a discriminator holding the identifier. Therefore, reordering the list keeps each identity. A structural error of the record keeps the pointer with the index that the parser reports. Each check builds that pointer from the keys and the positions that lead to the field, and never from a printed field path, as [Loci from key paths](loci-from-key-paths.md) states.
 
@@ -97,7 +101,7 @@ The criterion is the definition of a result: a defect that the analysis detected
 | the notification of a failed run, with an empty `results` | follows the profile, which reports a crashed producer that can still write its log as a failed run; the gate reports the check through `check/incomplete`, which no suppression tolerates | the crash keeps no identity of its own; the notification and the line on standard error carry its message | selected |
 | the result `filesystem/failed`, located at the record, in a partial run | the crash keeps a rule identifier | the error is no defect of the record, so its subject is a placeholder. All crashes would share one identity, so one suppression would tolerate every later crash | rejected |
 
-The rejected option would win if an operating-system error designated a file of the consumer. The error reaches the command line without such a file: the file name it carries, when it carries one, may lie in a staging directory. A failure to read the record already yields `record/unreadable`.
+The rejected option would win if an operating-system error designated a file of the consumer. The error may name a temporary file, so the notification identifies the operation that failed (amended on 2026-12-31). A failure to read the record already yields `record/unreadable`.
 
 ### Invocation of a complete run
 

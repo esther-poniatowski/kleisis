@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import yaml
 
-from kleisis.domain.documents import load_document
+from kleisis.domain.documents import load_document, read_error
 from kleisis.errors import ReferenceError
 from kleisis.findings import (
     REFERENCE_CHAIN_TOO_LONG,
@@ -22,9 +22,9 @@ from kleisis.findings import (
     REFERENCE_UNMAPPED,
     REFERENCE_VAULT_ROOTED,
     SCHEMA_UNREADABLE,
+    Diagnostic,
     link,
     pointer,
-    reported_path,
 )
 
 _URI = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
@@ -65,7 +65,9 @@ def _document(path: Path) -> Any:
         return load_document(path)
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise ReferenceError(
-            f"cannot read schema {reported_path(path)}: {exc}", rule=SCHEMA_UNREADABLE, subject=path
+            Diagnostic("cannot read schema {}: {}", (path, read_error(exc))),
+            rule=SCHEMA_UNREADABLE,
+            subject=path,
         ) from exc
 
 
@@ -135,13 +137,12 @@ def _find_anchor(document: Any, anchor: str, reference: str) -> Any:
     raise ReferenceError(f"anchor does not exist in $ref {reference!r}")
 
 
-def _label(source: SchemaSource, path: Path) -> str:
-    name = reported_path(path)
-    if name != str(path):
-        return name
+def _label(source: SchemaSource, path: Path) -> Diagnostic:
+    """Keep the path for the service, or use the source's coordinates for standalone readers."""
     root = source.root.resolve()
     relative = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-    return f"{relative} in dependency {source.name}" if source.name else relative
+    label = f"{relative} in dependency {source.name}" if source.name else relative
+    return Diagnostic("{}", (path,), standalone=label)
 
 
 def _resolve_identifier(
@@ -174,8 +175,10 @@ def _resolve_identifier(
             for dependency, _ in providers
         )
         raise ReferenceError(
-            f"neither its source nor a declared dependency maps $ref {uri!r} in "
-            f"{_label(source, referrer)}{absent}",
+            Diagnostic(
+                "neither its source nor a declared dependency maps $ref {!r} in {}{}",
+                (uri, _label(source, referrer), absent),
+            ),
             rule=REFERENCE_UNMAPPED,
             subject=referrer,
             locus=link(reference),
@@ -184,8 +187,10 @@ def _resolve_identifier(
     for other, other_path in present[1:]:
         if other_path.read_bytes() != first_path.read_bytes():
             raise ReferenceError(
-                f"dependencies {first.name} and {other.name} map $ref {uri!r} in "
-                f"{_label(source, referrer)} to different bytes",
+                Diagnostic(
+                    "dependencies {} and {} map $ref {!r} in {} to different bytes",
+                    (first.name, other.name, uri, _label(source, referrer)),
+                ),
                 rule=REFERENCE_CONFLICTING_BYTES,
                 subject=referrer,
                 locus=link(reference),
@@ -247,7 +252,7 @@ def _validate_reference_chains(
                 )
             else:
                 raise ReferenceError(
-                    f"$ref chain from {reported_path(path)} exceeds {_MAX_REFERENCE_CHAIN} steps",
+                    Diagnostic("$ref chain from {} exceeds {} steps", (path, _MAX_REFERENCE_CHAIN)),
                     rule=REFERENCE_CHAIN_TOO_LONG,
                     subject=path,
                     locus=link(schema["$ref"]),
@@ -288,14 +293,16 @@ def source_closure(
             root = source.root.resolve()
             if not path.is_relative_to(root):
                 raise ReferenceError(
-                    f"schema target leaves its source: {written or reported_path(path)}",
+                    Diagnostic("In {}, $ref {!r} leaves its source", (subject, written))
+                    if referrer is not None
+                    else "schema entrypoint leaves its source",
                     rule=REFERENCE_LEAVES_SOURCE,
                     subject=subject,
                     locus=locus,
                 )
             if not path.is_file() or path.is_symlink():
                 raise ReferenceError(
-                    f"schema target is not a regular source file: {reported_path(path)}",
+                    Diagnostic("schema target is not a regular source file: {}", (path,)),
                     rule=REFERENCE_TARGET_ABSENT,
                     subject=subject,
                     locus=locus,
@@ -323,9 +330,11 @@ def source_closure(
                     continue
                 if location.startswith("/"):
                     raise ReferenceError(
-                        f"vault-rooted $ref {reference!r} in {_label(source, path)} is not "
-                        "admitted in a published or materialized file; cite the target by "
-                        "its absolute $id",
+                        Diagnostic(
+                            "vault-rooted $ref {!r} in {} is not admitted in a published or "
+                            "materialized file; cite the target by its absolute $id",
+                            (reference, _label(source, path)),
+                        ),
                         rule=REFERENCE_VAULT_ROOTED,
                         subject=path,
                         locus=link(reference),
@@ -333,7 +342,7 @@ def source_closure(
                 target = _resolve_file(path, location)
                 if not target.is_relative_to(root):
                     raise ReferenceError(
-                        f"schema target leaves its source: {reference}",
+                        Diagnostic("In {}, $ref {!r} leaves its source", (path, reference)),
                         rule=REFERENCE_LEAVES_SOURCE,
                         subject=path,
                         locus=link(reference),
@@ -355,8 +364,10 @@ def source_closure(
         identifier = root_identifier(documents[target])
         if identifier != uri:
             raise ReferenceError(
-                f"resources map $ref {uri!r} to {_label(owners[target], target)}, "
-                f"which declares $id {identifier!r}",
+                Diagnostic(
+                    "resources map $ref {!r} to {}, which declares $id {}",
+                    (uri, _label(owners[target], target), repr(identifier)),
+                ),
                 rule=REFERENCE_IDENTIFIER_MISMATCH,
                 subject=target,
                 locus=pointer("$id"),

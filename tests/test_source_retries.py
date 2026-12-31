@@ -36,6 +36,7 @@ from kleisis.infrastructure.sources import (
     ExactSourceProvider,
     _connect,
     _deadline_opener,
+    _git_diagnostic,
     _is_transient_download_failure,
     _is_transient_git_failure,
     _remaining_time,
@@ -175,7 +176,9 @@ def test_git_fetch_fails_after_every_attempt_fails_transiently(
     with pytest.raises(SourceError) as raised:
         acquire(waits, git_source, tmp_path / "destination")
 
-    assert str(raised.value) == f"Git source acquisition failed: {RESET} (after 3 attempts)"
+    assert str(raised.value) == (
+        "Git source acquisition failed: git fetch failed: connection reset (after 3 attempts)"
+    )
     assert fetches.fetches == 3
     assert waits == [0.5, 1.0]
 
@@ -189,7 +192,9 @@ def test_git_fetch_fails_at_once_on_an_answer_of_the_remote(
     with pytest.raises(SourceError) as raised:
         acquire(waits, git_source, tmp_path / "destination")
 
-    assert str(raised.value) == f"Git source acquisition failed: {MISSING_REF}"
+    assert str(raised.value) == (
+        "Git source acquisition failed: git fetch could not find the requested commit"
+    )
     assert fetches.fetches == 1
     assert waits == []
 
@@ -393,6 +398,24 @@ def test_transient_git_failures_are_classified_transient(message: str) -> None:
 
 def test_a_timeout_of_the_fetch_is_transient() -> None:
     assert _is_transient_git_failure(subprocess.TimeoutExpired(["git", "fetch"], 120))
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (subprocess.TimeoutExpired(["git", "fetch"], 120), "git fetch timed out"),
+        (fetch_failure("HTTP 200: connection reset"), "git fetch failed: connection reset"),
+        (fetch_failure("HTTP 403: connection reset"), "git fetch reported HTTP 403"),
+        (
+            fetch_failure("fatal: Authentication failed for 'repo'"),
+            "git fetch authentication failed",
+        ),
+    ],
+)
+def test_git_diagnostic_reports_the_failure_without_the_raw_text(
+    failure: subprocess.TimeoutExpired | subprocess.CalledProcessError, message: str
+) -> None:
+    assert str(_git_diagnostic("fetch", failure)) == message
 
 
 @pytest.mark.parametrize(

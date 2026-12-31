@@ -174,7 +174,34 @@ RULES: tuple[Rule, ...] = (
 
 
 @dataclass(frozen=True)
-class Finding:
+class Diagnostic:
+    """A fixed message template with literal values and paths awaiting relocation."""
+
+    template: str
+    fields: tuple[str | int | PurePath | Diagnostic, ...]
+    standalone: str | None = None
+
+    def render(self, roots: Sequence[tuple[Path, PurePosixPath]] = ()) -> str:
+        """Resolve only path fields, preserving input literals such as a written reference."""
+        if not roots and self.standalone is not None:
+            return self.standalone
+        values: list[str | int] = []
+        for value in self.fields:
+            if isinstance(value, PurePath):
+                values.append(reported_path(value, roots))
+            elif isinstance(value, Diagnostic):
+                values.append(value.render(roots))
+            else:
+                values.append(value)
+        return self.template.format(*values)
+
+    def __str__(self) -> str:
+        """Format a diagnostic from a standalone reader with its original paths."""
+        return self.render()
+
+
+@dataclass(frozen=True)
+class _Finding[Message]:
     """One failure: its rule, its explanation, and the file and the locus that it concerns.
 
     ``subject`` is the file or folder concerned. Inside the build it may be an absolute path in
@@ -184,11 +211,30 @@ class Finding:
     """
 
     rule: Rule
-    message: str
+    message: Message
     subject: PurePath | None = None
     locus: str = ""
     discriminator: str = ""
     folder: bool = False
+
+
+class Finding(_Finding[str]):
+    """A finding with its message ready for the reader."""
+
+
+class PendingFinding(_Finding[Diagnostic]):
+    """A finding whose path fields still refer to the files used by the build."""
+
+    def render(self, roots: Sequence[tuple[Path, PurePosixPath]] = ()) -> Finding:
+        """Format the diagnostic in the current repository coordinates."""
+        return Finding(
+            rule=self.rule,
+            message=self.message.render(roots),
+            subject=self.subject,
+            locus=self.locus,
+            discriminator=self.discriminator,
+            folder=self.folder,
+        )
 
 
 def pointer(*keys: str | int) -> str:
@@ -246,22 +292,25 @@ def link(reference: str) -> str:
     return f"link:{reference}"
 
 
-_message_roots: ContextVar[tuple[tuple[Path, PurePosixPath], ...]] = ContextVar(
-    "message_roots", default=()
+_parser_roots: ContextVar[tuple[tuple[Path, PurePosixPath], ...]] = ContextVar(
+    "parser_roots", default=()
 )
 
 
 @contextmanager
-def reporting_paths(roots: Sequence[tuple[Path, PurePosixPath]]) -> Iterator[None]:
-    """Make the current roots available while a command formats its diagnostics."""
-    token = _message_roots.set((*roots, *_message_roots.get()))
+def reporting_paths(
+    roots: Sequence[tuple[Path, PurePosixPath]],
+) -> Iterator[tuple[tuple[Path, PurePosixPath], ...]]:
+    """Supply the combined roots to the service and to parser marks created during the read."""
+    combined = (*roots, *_parser_roots.get())
+    token = _parser_roots.set(combined)
     try:
-        yield
+        yield combined
     finally:
-        _message_roots.reset(token)
+        _parser_roots.reset(token)
 
 
-def _relocate_path(path: PurePath, roots: Sequence[tuple[Path, PurePosixPath]]) -> PurePath:
+def repository_path(path: PurePath, roots: Sequence[tuple[Path, PurePosixPath]]) -> PurePath | None:
     """Map an absolute path below one of ``roots`` to the repository path of that root.
 
     Each root pairs a resolved directory with its repository path; the first root containing
@@ -275,23 +324,28 @@ def _relocate_path(path: PurePath, roots: Sequence[tuple[Path, PurePosixPath]]) 
         if resolved.is_relative_to(base):
             relative = PurePosixPath(resolved.relative_to(base).as_posix())
             return target / relative
-    return path
+    return None
 
 
-def reported_path(path: PurePath) -> str:
-    """Name a file in a message, retaining the caller's spelling outside a command."""
-    roots = _message_roots.get()
+def parser_path(path: Path) -> str:
+    """Name a file before the parser embeds it in its own diagnostic."""
+    return reported_path(path, _parser_roots.get())
+
+
+def reported_path(path: PurePath, roots: Sequence[tuple[Path, PurePosixPath]]) -> str:
+    """Name a file in a diagnostic, distinguishing the repository root from an external file."""
     if not roots:
         return str(path)
-    relative = _relocate_path(path, roots)
-    return relative.as_posix() if not relative.is_absolute() else "."
+    relative = repository_path(path, roots)
+    return relative.as_posix() if relative is not None else "a file outside the repository"
 
 
 def relocate(finding: Finding, roots: Sequence[tuple[Path, PurePosixPath]]) -> Finding:
     """Relocate the subject without changing the locus or discriminator."""
     if finding.subject is None:
         return finding
-    return replace(finding, subject=_relocate_path(finding.subject, roots))
+    path = repository_path(finding.subject, roots)
+    return replace(finding, subject=path) if path is not None else finding
 
 
 def complete(finding: Finding, record_path: PurePosixPath) -> Finding:

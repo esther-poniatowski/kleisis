@@ -19,7 +19,7 @@ from kleisis.domain.models import (
 )
 from kleisis.domain.references import SchemaSource, root_identifier, source_closure
 from kleisis.domain.registry import binding_locus, load_registry, schema_identifier
-from kleisis.errors import RegistryError
+from kleisis.errors import AcquisitionError, AcquisitionIOError, RegistryError
 from kleisis.findings import (
     CONTRACT_BINDING_MISMATCH,
     CONTRACT_UNPROVIDED,
@@ -111,7 +111,10 @@ def acquire_dependency(
     """
     dependency = record.dependencies[dependency_index]
     source_root = work_root / dependency.id
-    source_provider.acquire(dependency.source, source_root, policy=record.sources)
+    try:
+        source_provider.acquire(dependency.source, source_root, policy=record.sources)
+    except (AcquisitionError, AcquisitionIOError) as exc:
+        raise exc.for_dependency(dependency.id) from exc
     source_registry_path = resolve_inside(
         source_root,
         dependency.registry,

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from pathlib import Path, PurePath
+from os import fsdecode
+from pathlib import Path, PurePath, PurePosixPath
 from typing import ClassVar
 
 from kleisis.findings import (
@@ -13,18 +14,43 @@ from kleisis.findings import (
     REFERENCE_UNRESOLVED,
     REGISTRY_INVALID,
     SOURCE_UNAVAILABLE,
+    Diagnostic,
     Finding,
+    PendingFinding,
     Rule,
-    reported_path,
 )
 
 
-def report_os_error(error: OSError) -> None:
-    """Relocate both filenames before the OS error is formatted or wrapped."""
-    if error.filename is not None:
-        error.filename = reported_path(Path(error.filename))
-    if error.filename2 is not None:
-        error.filename2 = reported_path(Path(error.filename2))
+class AcquisitionIOError(OSError):
+    """A temporary file failed during acquisition, before the provider knew the dependency."""
+
+    def __init__(self, operation: str, error: OSError) -> None:
+        self.operation = operation
+        self.detail = error.strerror or "OS error"
+        super().__init__(f"{operation}: {self.detail}")
+
+    def for_dependency(self, dependency: str) -> OSError:
+        """Return a failed operation, preserving the OS failure category."""
+        return OSError(f"{self.operation} for dependency {dependency}: {self.detail}")
+
+
+def os_diagnostic(error: OSError) -> Diagnostic:
+    """Keep both filenames as paths and the OS explanation as literal text."""
+    if error.filename is None:
+        return Diagnostic("{}", (str(error),))
+    detail = f"[Errno {error.errno}] {error.strerror}"
+    first = Path(fsdecode(error.filename))
+    if error.filename2 is None:
+        return Diagnostic("{}: {}", (detail, first))
+    return Diagnostic("{}: {} -> {}", (detail, first, Path(fsdecode(error.filename2))))
+
+
+class FilesystemFailure(OSError):
+    """An OS failure with a repository-relative explanation and the original error as cause."""
+
+    def __init__(self, error: OSError, roots: Sequence[tuple[Path, PurePosixPath]]) -> None:
+        self.diagnostic = os_diagnostic(error)
+        super().__init__(self.diagnostic.render(roots))
 
 
 class SchemaClosureError(Exception):
@@ -41,30 +67,48 @@ class SchemaClosureError(Exception):
 
     def __init__(
         self,
-        message: str,
+        message: str | Diagnostic,
         *,
         rule: Rule | None = None,
         subject: PurePath | None = None,
         locus: str = "",
         discriminator: str = "",
         folder: bool = False,
-        findings: Sequence[Finding] = (),
+        findings: Sequence[Finding | PendingFinding] = (),
     ) -> None:
         super().__init__(message)
-        self.findings: tuple[Finding, ...] = tuple(findings) or (
-            Finding(
-                rule=rule or self.default_rule,
-                message=message,
-                subject=subject,
-                locus=locus,
-                discriminator=discriminator,
-                folder=folder,
-            ),
+        self.diagnostic = message
+        self._items: tuple[Finding | PendingFinding, ...] = tuple(findings)
+        self._single = not self._items
+        if self._single:
+            selected = rule or self.default_rule
+            if isinstance(message, Diagnostic):
+                self._items = (
+                    PendingFinding(selected, message, subject, locus, discriminator, folder),
+                )
+            else:
+                self._items = (Finding(selected, message, subject, locus, discriminator, folder),)
+
+    @property
+    def findings(self) -> tuple[Finding, ...]:
+        """Return the findings as text, also for callers of the standalone registry reader."""
+        return tuple(
+            item.render() if isinstance(item, PendingFinding) else item for item in self._items
         )
+
+    def render(self, roots: Sequence[tuple[Path, PurePosixPath]]) -> None:
+        """Freeze the command's text while its staging roots are still available."""
+        self._items = tuple(
+            item.render(roots) if isinstance(item, PendingFinding) else item for item in self._items
+        )
+        if self._single:
+            self.args = (self._items[0].message,)
+        elif isinstance(self.args[0], Diagnostic):
+            self.args = (self.args[0].render(roots),)
 
     def locate(self, subject: PurePath, locus: str = "", discriminator: str = "") -> None:
         """Assign a subject, a locus and a discriminator to each finding that names no subject."""
-        self.findings = tuple(
+        self._items = tuple(
             replace(
                 finding,
                 subject=subject,
@@ -73,12 +117,12 @@ class SchemaClosureError(Exception):
             )
             if finding.subject is None
             else finding
-            for finding in self.findings
+            for finding in self._items
         )
 
     def map_findings(self, function: Callable[[Finding], Finding]) -> None:
         """Replace each finding by its image under ``function``."""
-        self.findings = tuple(function(finding) for finding in self.findings)
+        self._items = tuple(function(finding) for finding in self.findings)
 
 
 class RecordError(SchemaClosureError):
@@ -95,6 +139,21 @@ class SourceError(SchemaClosureError):
     """An exact dependency source cannot be obtained or verified."""
 
     default_rule = SOURCE_UNAVAILABLE
+
+
+class AcquisitionError(SourceError):
+    """A provider knows the operation and detail. The caller knows the dependency."""
+
+    def __init__(self, operation: str, detail: str | Diagnostic) -> None:
+        self.operation = operation
+        self.detail = detail
+        super().__init__(Diagnostic("{}: {}", (operation, detail)))
+
+    def for_dependency(self, dependency: str) -> SourceError:
+        """Supply the declared dependency without deriving it from a temporary directory."""
+        return SourceError(
+            Diagnostic("{} for dependency {}: {}", (self.operation, dependency, self.detail))
+        )
 
 
 class RegistryError(SchemaClosureError):

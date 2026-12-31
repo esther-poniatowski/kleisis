@@ -18,7 +18,7 @@ from pathlib import Path
 from kleisis.contracts import parse_contract_identifier
 from kleisis.domain.models import SchemaConvention
 from kleisis.domain.registry import candidate_schemas, schema_identifier
-from kleisis.findings import SCHEMA_FILE_NAME, Finding, pointer, reported_path
+from kleisis.findings import SCHEMA_FILE_NAME, Diagnostic, Finding, PendingFinding, pointer
 
 PLACEHOLDERS = ("namespace", "name", "version")
 """The placeholders of a pattern, each the part of a contract identifier that it renders."""
@@ -103,7 +103,7 @@ def name_finding(
     exclude: Iterable[str],
     suffixes: Iterable[str],
     binding: str,
-) -> Finding | None:
+) -> PendingFinding | None:
     """Return the finding of a schema file whose name departs from ``pattern``, or ``None``.
 
     ``identifier`` is the contract that the file binds, or ``None`` for a support file. A file
@@ -116,12 +116,12 @@ def name_finding(
     if identifier is None:
         if _expression(pattern, {}).fullmatch(stem):
             return None
-        return Finding(
+        return PendingFinding(
             rule=SCHEMA_FILE_NAME,
-            message=(
-                f"{reported_path(path)} binds no contract, so its name must follow "
-                f"{pattern}{suffix}, "
-                "with a version counter of its own and an optional role"
+            message=Diagnostic(
+                "{} binds no contract, so its name must follow {}{}, "
+                "with a version counter of its own and an optional role",
+                (path, pattern, suffix),
             ),
             subject=path,
         )
@@ -129,18 +129,18 @@ def name_finding(
     values = {"namespace": parts.namespace, "name": parts.name, "version": str(parts.version)}
     if _expression(pattern, values).fullmatch(stem):
         return None
-    return Finding(
+    return PendingFinding(
         rule=SCHEMA_FILE_NAME,
-        message=(
-            f"{reported_path(path)} binds {identifier}, so its name must be "
-            f"{render(pattern, identifier)}{suffix}, with an optional role before the suffix"
+        message=Diagnostic(
+            "{} binds {}, so its name must be {}{}, with an optional role before the suffix",
+            (path, identifier, render(pattern, identifier), suffix),
         ),
         subject=path,
         locus=pointer("properties", binding, "const"),
     )
 
 
-def file_name_findings(schema_root: Path, convention: SchemaConvention) -> list[Finding]:
+def pending_file_names(schema_root: Path, convention: SchemaConvention) -> list[PendingFinding]:
     """Return one finding per owned schema file whose name departs from the convention.
 
     A convention without ``file_name`` leaves every name free, so it yields no finding.
@@ -161,3 +161,8 @@ def file_name_findings(schema_root: Path, convention: SchemaConvention) -> list[
         for path in sorted(candidate_schemas(schema_root, convention.suffixes))
     )
     return [finding for finding in findings if finding is not None]
+
+
+def file_name_findings(schema_root: Path, convention: SchemaConvention) -> list[Finding]:
+    """Return the standalone reader's findings with their messages formatted."""
+    return [finding.render() for finding in pending_file_names(schema_root, convention)]

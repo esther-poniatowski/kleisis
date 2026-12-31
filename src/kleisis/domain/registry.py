@@ -10,7 +10,7 @@ from typing import Any, cast
 import yaml
 
 from kleisis.contracts import is_contract_identifier
-from kleisis.domain.documents import load_document
+from kleisis.domain.documents import load_document, read_error
 from kleisis.domain.keywords import KEYWORD
 from kleisis.domain.models import (
     DEFAULT_BINDING,
@@ -31,10 +31,10 @@ from kleisis.findings import (
     REGISTRY_INVALID,
     RESOURCES_CONFLICTING_BYTES,
     SCHEMA_UNREADABLE,
+    Diagnostic,
     KeyPath,
     Rule,
     pointer,
-    reported_path,
 )
 
 
@@ -61,19 +61,19 @@ def _load_mapping(path: Path, rule: Rule) -> dict[str, Any]:
         value = load_document(path)
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise RegistryError(
-            f"cannot read {reported_path(path)}: {exc}", rule=rule, subject=path
+            Diagnostic("cannot read {}: {}", (path, read_error(exc))), rule=rule, subject=path
         ) from exc
     except (KeyError, IndexError) as exc:
         # The constructors of PyYAML raise these on a malformed tagged scalar, such as
         # `!!bool maybe`, instead of a YAMLError.
         raise RegistryError(
-            f"cannot read {reported_path(path)}: malformed tagged scalar ({exc!r})",
+            Diagnostic("cannot read {}: malformed tagged scalar ({!r})", (path, str(exc))),
             rule=rule,
             subject=path,
         ) from exc
     if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
         raise RegistryError(
-            f"{reported_path(path)} must contain a mapping", rule=rule, subject=path
+            Diagnostic("{} must contain a mapping", (path,)), rule=rule, subject=path
         )
     return cast(dict[str, Any], value)
 
@@ -92,7 +92,7 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
         return None
     if not isinstance(properties, dict) or binding not in properties:
         raise RegistryError(
-            f"{reported_path(path)} requires {binding} but has no {binding} property mapping",
+            Diagnostic("{} requires {} but has no {} property mapping", (path, binding, binding)),
             rule=CONTRACT_BINDING,
             subject=path,
             locus=pointer("properties", binding),
@@ -100,7 +100,7 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
     declared = properties[binding]
     if not isinstance(declared, dict):
         raise RegistryError(
-            f"{reported_path(path)} has an invalid {binding} property mapping",
+            Diagnostic("{} has an invalid {} property mapping", (path, binding)),
             rule=CONTRACT_BINDING,
             subject=path,
             locus=pointer("properties", binding),
@@ -108,22 +108,25 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
     identifier = declared.get("const")
     if not isinstance(identifier, str) or not identifier.strip():
         raise RegistryError(
-            f"{reported_path(path)} has no non-empty properties.{binding}.const",
+            Diagnostic("{} has no non-empty properties.{}.const", (path, binding)),
             rule=CONTRACT_BINDING,
             subject=path,
             locus=binding_locus(binding),
         )
     if not is_contract_identifier(identifier):
         raise RegistryError(
-            f"{reported_path(path)} binds {identifier!r}, which is no contract identifier: "
-            "write <namespace>:<name>@<version>",
+            Diagnostic(
+                "{} binds {!r}, which is no contract identifier: "
+                "write <namespace>:<name>@<version>",
+                (path, identifier),
+            ),
             rule=CONTRACT_IDENTIFIER,
             subject=path,
             locus=binding_locus(binding),
         )
     if not requires_property:
         raise RegistryError(
-            f"{reported_path(path)} does not require {binding} at the root",
+            Diagnostic("{} does not require {} at the root", (path, binding)),
             rule=CONTRACT_BINDING,
             subject=path,
             locus=pointer("required"),
@@ -141,7 +144,7 @@ def discover_owned_schemas(
     """
     if not schema_root.is_dir():
         raise RegistryError(
-            f"owned schema directory is absent: {reported_path(schema_root)}",
+            Diagnostic("owned schema directory is absent: {}", (schema_root,)),
             rule=PATH_ABSENT,
             locus=pointer("paths", "owned_schemas"),
         )
@@ -177,7 +180,7 @@ def candidate_schemas(
 def _registry_paths(path: Path, value: object, field_name: str) -> dict[str, PurePosixPath]:
     if not isinstance(value, dict):
         raise RegistryError(
-            f"{reported_path(path)} must contain a {field_name} mapping",
+            Diagnostic("{} must contain a {} mapping", (path, field_name)),
             subject=path,
             locus=pointer(field_name),
         )
@@ -185,7 +188,7 @@ def _registry_paths(path: Path, value: object, field_name: str) -> dict[str, Pur
     for key, target in value.items():
         if not isinstance(key, str) or not key:
             raise RegistryError(
-                f"{reported_path(path)} contains an invalid {field_name} key",
+                Diagnostic("{} contains an invalid {} key", (path, field_name)),
                 subject=path,
                 locus=pointer(field_name),
             )
@@ -215,27 +218,31 @@ def _registry_version(path: Path, root: dict[str, Any]) -> tuple[int, set[str]]:
     if "_schema" in root:
         if "schema_version" in root:
             raise RegistryError(
-                f"{reported_path(path)} declares both _schema and schema_version; {expected} alone",
+                Diagnostic(
+                    "{} declares both _schema and schema_version; {} alone", (path, expected)
+                ),
                 subject=path,
                 locus=pointer("schema_version"),
             )
         if root["_schema"] != REGISTRY_FORMAT:
             raise RegistryError(
-                f"{reported_path(path)} declares _schema {root['_schema']!r}; {expected}",
+                Diagnostic("{} declares _schema {}; {}", (path, repr(root["_schema"]), expected)),
                 subject=path,
                 locus=pointer("_schema"),
             )
         return 2, _REGISTRY_FIELDS
     if "schema_version" not in root:
         raise RegistryError(
-            f"{reported_path(path)} declares no _schema; {expected}",
+            Diagnostic("{} declares no _schema; {}", (path, expected)),
             subject=path,
             locus=pointer("_schema"),
         )
     version = root["schema_version"]
     if type(version) is not int or version not in _LEGACY_REGISTRY_FIELDS:
         raise RegistryError(
-            f"{reported_path(path)} declares an unsupported schema_version {version!r}; {expected}",
+            Diagnostic(
+                "{} declares an unsupported schema_version {}; {}", (path, repr(version), expected)
+            ),
             subject=path,
             locus=pointer("schema_version"),
         )
@@ -247,9 +254,11 @@ def _require_identifiers(path: Path, identifiers: Iterable[str], field_name: str
     for identifier in identifiers:
         if not is_contract_identifier(identifier):
             raise RegistryError(
-                f"{reported_path(path)} {field_name} holds {identifier!r}, "
-                "which is no contract identifier: "
-                "write <namespace>:<name>@<version>",
+                Diagnostic(
+                    "{} {} holds {!r}, which is no contract identifier: "
+                    "write <namespace>:<name>@<version>",
+                    (path, field_name, identifier),
+                ),
                 rule=CONTRACT_IDENTIFIER,
                 subject=path,
                 locus=pointer(field_name),
@@ -263,7 +272,7 @@ def load_registry(path: Path) -> Registry:
     unknown = sorted(set(root) - fields)
     if unknown:
         raise RegistryError(
-            f"{reported_path(path)} contains unknown fields: {', '.join(unknown)}", subject=path
+            Diagnostic("{} contains unknown fields: {}", (path, ", ".join(unknown))), subject=path
         )
     schemas = _registry_paths(path, root.get("schemas"), "schemas")
     _require_identifiers(path, schemas, "schemas")
@@ -272,7 +281,7 @@ def load_registry(path: Path) -> Registry:
         isinstance(identifier, str) and identifier for identifier in raw_exports
     ):
         raise RegistryError(
-            f"{reported_path(path)} exports must be a sequence of identifiers",
+            Diagnostic("{} exports must be a sequence of identifiers", (path,)),
             subject=path,
             locus=pointer("exports"),
         )
@@ -280,14 +289,16 @@ def load_registry(path: Path) -> Registry:
     _require_identifiers(path, exports, "exports")
     if len(exports) != len(set(exports)):
         raise RegistryError(
-            f"{reported_path(path)} exports contains duplicates",
+            Diagnostic("{} exports contains duplicates", (path,)),
             subject=path,
             locus=pointer("exports"),
         )
     missing = sorted(set(exports) - set(schemas))
     if missing:
         raise RegistryError(
-            f"{reported_path(path)} exports identifiers absent from schemas: {', '.join(missing)}",
+            Diagnostic(
+                "{} exports identifiers absent from schemas: {}", (path, ", ".join(missing))
+            ),
             subject=path,
             locus=pointer("exports"),
         )
@@ -298,8 +309,9 @@ def load_registry(path: Path) -> Registry:
         relative = sorted(uri for uri in resources if not is_absolute_uri(uri))
         if relative:
             raise RegistryError(
-                f"{reported_path(path)} resources keys must be absolute URIs: "
-                f"{', '.join(relative)}",
+                Diagnostic(
+                    "{} resources keys must be absolute URIs: {}", (path, ", ".join(relative))
+                ),
                 subject=path,
                 locus=pointer("resources"),
             )
@@ -316,7 +328,7 @@ def _registry_keywords(path: Path, value: object) -> dict[str, str]:
     """Return the keywords of a registry, each named `x-<words>` with a non-empty description."""
     if not isinstance(value, dict):
         raise RegistryError(
-            f"{reported_path(path)} must contain a keywords mapping",
+            Diagnostic("{} must contain a keywords mapping", (path,)),
             subject=path,
             locus=pointer("keywords"),
         )
@@ -324,8 +336,10 @@ def _registry_keywords(path: Path, value: object) -> dict[str, str]:
         valid_name = isinstance(name, str) and KEYWORD.fullmatch(name) is not None
         if not valid_name or not isinstance(description, str) or not description.strip():
             raise RegistryError(
-                f"{reported_path(path)} keywords holds {name!r}, "
-                "which must be named x-<words> and described",
+                Diagnostic(
+                    "{} keywords holds {}, which must be named x-<words> and described",
+                    (path, repr(name)),
+                ),
                 subject=path,
                 locus=pointer("keywords", str(name)),
             )

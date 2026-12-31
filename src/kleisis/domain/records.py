@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 import yaml
 
 from kleisis.contracts import is_contract_identifier
-from kleisis.domain.documents import NonFiniteNumber, load_document
+from kleisis.domain.documents import NonFiniteNumber, load_document, read_error
 from kleisis.domain.file_names import pattern_defect
 from kleisis.domain.keywords import KEYWORD
 from kleisis.domain.models import (
@@ -47,10 +47,10 @@ from kleisis.errors import RecordError
 from kleisis.findings import (
     CONTRACT_IDENTIFIER,
     RECORD_UNREADABLE,
+    Diagnostic,
     KeyPath,
     Rule,
     pointer,
-    reported_path,
 )
 
 RECORD_FORMAT = "kleisis:configuration@3"
@@ -170,7 +170,7 @@ def load_resource_record(path: Path) -> ResourceRecord:
         ) from exc
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise RecordError(
-            f"cannot read the configuration {reported_path(path)}: {exc}",
+            Diagnostic("cannot read the configuration {}: {}", (path, read_error(exc))),
             rule=RECORD_UNREADABLE,
             subject=path,
         ) from exc
