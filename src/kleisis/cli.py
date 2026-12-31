@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from elenchos_profile import log_text
 from hodegos import DiscoveryError, Tool, discover
 
 from kleisis import __version__
@@ -88,13 +88,13 @@ def _stop_reason(failure: SchemaClosureError) -> str | None:
 
 def _write_log(log: dict[str, Any], output: Path | None) -> None:
     """Write ``log`` to ``output``, or to standard output when ``output`` is ``None``."""
-    text = json.dumps(log, indent=2) + "\n"
+    text = log_text(log)
     if output is None:
         sys.stdout.write(text)
         return
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(text, encoding="utf-8")
+        output.write_bytes(text.encode("utf-8"))
     except OSError as exc:
         print(f"kleisis: cannot write the SARIF log: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

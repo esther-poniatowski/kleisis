@@ -344,7 +344,7 @@ conda run -n kleisis ruff check --no-cache .
 conda run -n kleisis mypy src tests
 ```
 
-The tests check the SARIF logs of `check` and `validate` with the profile interface `elenchos.profile` of Elenchos. The file `environment.yml` and the extra `test` of `pyproject.toml` install Elenchos at a pinned commit, and a test fails when Elenchos is missing.
+Kleisis writes its SARIF logs with the package `elenchos-profile` of Elenchos, and the tests check each log with the same package. The file `environment.yml` pins that package at a commit.
 
 ## License
 

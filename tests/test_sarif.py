@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from conftest import concrete_schema
-from elenchos.profile import identities, violations
+from elenchos_profile import identities, log_text, violations
 from test_service import (
     LABEL,
     NOTE,
@@ -677,6 +677,27 @@ def test_output_option_writes_the_log_to_its_path(
     log = json.loads(output.read_text(encoding="utf-8"))
     assert violations(log) == []
     assert invocation(log)["executionSuccessful"] is not failing
+
+
+def test_the_log_file_holds_the_canonical_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file of a complete run holds the text that the writer gives its log.
+
+    The expected text comes from the writer: a text read back from the file would keep any order
+    of its members.
+    """
+    root = owned_reference("defs.schema.yaml", {"defs.schema.yaml": "type: string\n"})(
+        tmp_path, monkeypatch
+    )
+    output = tmp_path / "build/gate/kleisis.sarif"
+
+    status = run_main(
+        ["validate", "--root", str(root), "--format", "sarif", "--output", str(output)]
+    )
+
+    assert status == 0
+    assert output.read_bytes() == log_text(sarif_log([], __version__)).encode("utf-8")
 
 
 def test_output_option_requires_the_sarif_format(

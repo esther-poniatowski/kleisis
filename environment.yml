@@ -14,6 +14,6 @@ dependencies:
   # reference, which a conda dependency cannot name.
   - pip:
       - hodegos @ git+https://github.com/esther-poniatowski/hodegos.git@8b79ceea43169478ec1210c5670616b0de665b86
-      # The tests check the findings logs with the profile interface of Elenchos.
-      - elenchos @ git+https://github.com/esther-poniatowski/elenchos.git@9be0e5708d286705b93ac91078f4d8a259c213b2
+      # The findings logs are built and written by the writer of the findings profile of Elenchos.
+      - elenchos-profile @ git+https://github.com/esther-poniatowski/elenchos.git@b4dce7bf2a4b2c78103cf19696597565170ac784#subdirectory=packages/profile-python
       - -e .

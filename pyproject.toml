@@ -14,13 +14,9 @@ authors = [{name = "Esther Poniatowski", email = "esther.poniatowski@ens.psl.eu"
 dependencies = [
     "hodegos>=0.1,<1",
     "PyYAML>=6.0,<7",
-]
-
-[project.optional-dependencies]
-# The tests check the findings logs of `check` and `validate` with the profile interface of
-# Elenchos, installed without its extra `validate`.
-test = [
-    "elenchos>=0.1,<1",
+    # The findings logs of `check` and `validate` are built and written by the writer of the
+    # findings profile of Elenchos.
+    "elenchos-profile>=0.3,<1",
 ]
 
 [project.scripts]
@@ -47,11 +43,6 @@ select = ["E", "F", "I", "B", "UP"]
 python_version = "3.12"
 strict = true
 packages = ["kleisis"]
-
-# Elenchos ships no `py.typed` marker, so mypy reads its annotated sources, which the tests import.
-[[tool.mypy.overrides]]
-module = ["elenchos", "elenchos.*"]
-follow_untyped_imports = true
 
 # --- Release ---------------------------------------------------------------------------------------
 # Read by the workflow `release.yml`. One version is stamped in the Python package and in the

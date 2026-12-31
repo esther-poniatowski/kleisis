@@ -16,7 +16,7 @@ The commands `validate` and `check` accept `--format sarif`. The command then wr
 
 The option `--output PATH`, valid with `--format sarif` only, writes the log to `PATH` instead of standard output, and creates the missing parent directories. A relative path resolves against the current directory. The gate of Elenchos runs each check without a shell and reads the log at a declared path, so it cannot redirect standard output. When the log cannot be written, the command reports the failure on standard error and exits with status 2. The gate then reports the check as failed, since status 2 lies outside the statuses `[0, 1]` that a check admits by default.
 
-The log holds one run. Its driver `kleisis` declares the package version and every rule of the catalogue, whether or not the run emits it, as the profile requires. The run declares one invocation and `columnKind` as `unicodeCodePoints`. Each result holds its `ruleId`, the level `error`, its message, one physical location relative to `SRCROOT`, and one logical location. The level is always `error`, since every failure of Kleisis stops the command. A successful run yields a log with an empty `results` list.
+The log holds one run. Its driver `kleisis` declares the package version and every rule of the catalogue, whether or not the run emits it, as the profile requires. The run declares one invocation. It declares `columnKind` as `unicodeCodePoints` when it holds a result (amended on 2026-12-31). The package `elenchos-profile` writes the log in the canonical form of the profile (amended on 2026-12-31). That form also fixes `isComprehensive` and the bytes of the log. Each result holds its `ruleId`, the level `error`, its message, one physical location relative to `SRCROOT`, and one logical location. The level is always `error`, since every failure of Kleisis stops the command. A successful run yields a log with an empty `results` list.
 
 ### Rules
 
@@ -136,7 +136,7 @@ The rejected option would win if a baseline tolerated Kleisis findings, since a 
 ## Consequences
 
 - A new kind of failure takes a new rule in `src/kleisis/findings.py`. Renaming a rule changes the identity of its results, so it requires a rename map in the gate.
-- The tests of `tests/test_sarif.py` check each log that `check` and `validate` write with the interface `elenchos.profile` of Elenchos, installed at a pinned commit: `violations` checks the log against the profile, and `identities` states the identity of each result. The tests keep no rule of the profile and no copy of its test vectors, since Elenchos tests both.
+- The tests of `tests/test_sarif.py` check each log that `check` and `validate` write, with the package `elenchos-profile` of Elenchos at a pinned commit (amended on 2026-12-31). The function `violations` checks the log against the profile, and `identities` states the identity of each result. The tests keep no rule of the profile and no copy of its test vectors, since Elenchos tests both.
 - Every failing run of `validate`, and every failing run of `check` other than a drift, is incomplete. The gate therefore reports it twice: through its findings, and through `check/incomplete`.
 - The rule `filesystem/failed` no longer exists, so a suppression naming it can no longer match a result.
 - The profile reserves `suppressions` for the gate, so the log omits it, although the migration brief asked for an empty list on each result.
