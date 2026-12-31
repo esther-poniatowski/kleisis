@@ -37,7 +37,13 @@ from kleisis.domain.registry import (
     registry_bytes,
     resource_map,
 )
-from kleisis.errors import DriftError, RecordError, RegistryError, SchemaClosureError
+from kleisis.errors import (
+    DriftError,
+    RecordError,
+    RegistryError,
+    SchemaClosureError,
+    report_os_error,
+)
 from kleisis.findings import (
     CONTRACT_DUPLICATE,
     CONTRACT_UNEXPORTED,
@@ -52,6 +58,7 @@ from kleisis.findings import (
     complete,
     pointer,
     relocate,
+    reporting_paths,
 )
 from kleisis.infrastructure.filesystem import copy_tree, tree_manifest
 from kleisis.infrastructure.publication import publish_pair, recover_transaction
@@ -121,17 +128,21 @@ def _former_targets(root: Path, registry_target: Path) -> set[Path] | None:
 
 @contextmanager
 def _relocated(roots: Sequence[tuple[Path, PurePosixPath]]) -> Iterator[None]:
-    """Report the subject of each failure below one of ``roots`` by its repository path."""
+    """Use the same repository paths for messages and subjects below ``roots``."""
     ordered = sorted(
         ((base.resolve(), target) for base, target in roots),
         key=lambda root: len(root[0].parts),
         reverse=True,
     )
-    try:
-        yield
-    except SchemaClosureError as exc:
-        exc.map_findings(lambda finding: relocate(finding, ordered))
-        raise
+    with reporting_paths(ordered):
+        try:
+            yield
+        except SchemaClosureError as exc:
+            exc.map_findings(lambda finding: relocate(finding, ordered))
+            raise
+        except OSError as exc:
+            report_os_error(exc)
+            raise
 
 
 class SchemaClosureService:
@@ -565,7 +576,8 @@ class SchemaClosureService:
             registry_target = resolve_inside(root, record.paths.registry, "paths.registry")
             problems: list[Finding] = []
             try:
-                expected_resources = tree_manifest(candidate.resources)
+                with _relocated([(candidate.resources, record.paths.resources)]):
+                    expected_resources = tree_manifest(candidate.resources)
                 try:
                     actual_resources = tree_manifest(resources_target)
                 except DriftError as exc:
@@ -585,7 +597,7 @@ class SchemaClosureService:
                     problems.append(
                         Finding(
                             rule=DRIFT_REGISTRY,
-                            message=f"generated registry is absent: {registry_target}",
+                            message=f"generated registry is absent: {record.paths.registry}",
                             subject=record.paths.registry,
                         )
                     )

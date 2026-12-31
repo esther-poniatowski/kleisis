@@ -5,10 +5,14 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Iterator
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from kleisis.errors import report_os_error
+from kleisis.findings import reported_path
 
 MERGE_TAG = "tag:yaml.org,2002:merge"
 
@@ -91,6 +95,14 @@ UniqueKeyLoader.add_constructor(
 )
 
 
+class _YamlStream(StringIO):
+    """Supply PyYAML with the repository name for each mark in a parser diagnostic."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path.read_text(encoding="utf-8"))
+        self.name = reported_path(path)
+
+
 def load_document(path: Path) -> Any:
     """Load JSON strictly and YAML without duplicate mapping keys or merge keys.
 
@@ -101,12 +113,15 @@ def load_document(path: Path) -> Any:
     ValueError
         If the document holds another value that JSON cannot represent.
     """
-    if path.suffix.lower() == ".json":
-        value = json.loads(path.read_text(encoding="utf-8"))
-    else:
-        # Reading from the open file lets each YAML error name the file in its position.
-        with path.open(encoding="utf-8") as stream:
-            value = yaml.load(stream, Loader=UniqueKeyLoader)
+    try:
+        if path.suffix.lower() == ".json":
+            value = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            with _YamlStream(path) as stream:
+                value = yaml.load(stream, Loader=UniqueKeyLoader)
+    except OSError as exc:
+        report_os_error(exc)
+        raise
     try:
         json.dumps(value, allow_nan=False)
     except ValueError:

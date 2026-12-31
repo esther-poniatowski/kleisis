@@ -1169,8 +1169,8 @@ def test_vault_rooted_reference_in_a_materialized_file_fails(tmp_path: Path) -> 
 
     with pytest.raises(
         ReferenceError,
-        match="'/schemas/text.schema.yaml' in schemas/note.schema.yaml in dependency "
-        "primitives .* absolute \\$id",
+        match="'/schemas/text.schema.yaml' in .kleisis/resources/primitives/"
+        "schemas/note.schema.yaml .* absolute \\$id",
     ):
         SchemaClosureService(CONFIG, source_provider=provider).validate(consumer)
 
@@ -1206,7 +1206,8 @@ resources: {}
     )
 
     with pytest.raises(
-        ReferenceError, match=f"'{ROOTED}' in specs/schemas/child.schema.yaml .* absolute \\$id"
+        ReferenceError,
+        match=f"'{ROOTED}' in projects/child/specs/schemas/child.schema.yaml .* absolute \\$id",
     ):
         SchemaClosureService(CONFIG).validate(root)
 

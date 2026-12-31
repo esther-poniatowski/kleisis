@@ -59,7 +59,7 @@ def compose_registry(
         if not child_registry_path.is_file():
             if project.required:
                 raise RegistryError(
-                    f"required project registry is absent: {child_registry_path}",
+                    f"required project registry is absent: {project.path / project.registry}",
                     rule=PATH_ABSENT,
                     subject=record_path,
                     locus=pointer("projects"),
@@ -137,7 +137,8 @@ def compose_registry(
             )
             if not child_target.is_file():
                 raise RegistryError(
-                    f"project {project.path} export target is absent: {child.schemas[identifier]}",
+                    f"project {project.path} export target is absent: "
+                    f"{project.path / child.schemas[identifier]}",
                     rule=PATH_ABSENT,
                     subject=child_registry_path,
                     locus=pointer("schemas", identifier),
@@ -146,7 +147,8 @@ def compose_registry(
         for uri, child_target in sorted(child_resources.items()):
             if not child_target.is_file():
                 raise RegistryError(
-                    f"project {project.path} resource target is absent: {child.resources[uri]}",
+                    f"project {project.path} resource target is absent: "
+                    f"{project.path / child.resources[uri]}",
                     rule=PATH_ABSENT,
                     subject=child_registry_path,
                     locus=pointer("resources", uri),

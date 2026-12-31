@@ -530,6 +530,82 @@ SCENARIOS: dict[str, tuple[Scenario, list[str]]] = {
 }
 
 
+@pytest.mark.parametrize("command", ["validate", "check"])
+@pytest.mark.parametrize("rule", sorted(SCENARIOS))
+def test_failure_log_is_repeatable(
+    rule: str,
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Two fresh stages must produce the same bytes and name only repository files."""
+    scenario, expected = SCENARIOS[rule]
+    root = scenario(tmp_path, monkeypatch)
+    output = tmp_path / "findings.sarif"
+    arguments = [command, "--root", str(root), "--format", "sarif", "--output", str(output)]
+    logs = []
+    for _ in range(2):
+        assert run_main(arguments) == (2 if rule in RECORD_RULES else 1)
+        captured = capsys.readouterr()
+        data = output.read_bytes()
+        log = json.loads(data)
+        assert violations(log) == []
+        assert identities(log) == expected
+        assert "kleisis-stage-" not in captured.err
+        assert b"kleisis-stage-" not in data
+        assert str(root).encode() not in data
+        logs.append(data)
+    assert logs[0] == logs[1]
+
+
+@pytest.mark.parametrize("contents", ["schemas: [\n", None])
+def test_dependency_registry_error_names_its_repository_path(
+    contents: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The parser mark or the OS error must use the same path as the registry finding."""
+    root = two_sources(NOTE)(tmp_path, monkeypatch)
+    registry = tmp_path / "primitives/specs/schema-registry.yml"
+    if contents is None:
+        registry.unlink()
+    else:
+        registry.write_text(contents, encoding="utf-8")
+    status, log = run_sarif(capsys, "validate", root)
+
+    assert status == 1
+    assert violations(log) == []
+    path = ".kleisis/resources/primitives/specs/schema-registry.yml"
+    assert identities(log) == [f"kleisis|registry/invalid|path:{path}"]
+    [result] = log["runs"][0]["results"]
+    message = result["message"]["text"]
+    assert message.startswith(f"cannot read {path}: ")
+    assert message.count(path) >= 2
+    assert "kleisis-stage-" not in message
+
+
+def test_filesystem_failure_names_both_repository_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed copy names the input and the candidate output in the notification."""
+    root = two_sources(NOTE)(tmp_path, monkeypatch)
+
+    def fail(source: Path, target: Path) -> None:
+        raise OSError(5, "planted failure", source, None, target)
+
+    monkeypatch.setattr("kleisis.application.materialization.copy_file", fail)
+    status, log = run_sarif(capsys, "check", root)
+
+    assert status == 1
+    assert violations(log) == []
+    assert identities(log) == []
+    reason = stop_reason(log)
+    assert "kleisis-stage-" not in reason
+    assert reason.count(".kleisis/resources/") == 2
+
+
 @pytest.mark.parametrize("rule", sorted(SCENARIOS))
 def test_validation_failure_yields_one_conforming_result_per_failure(
     rule: str,

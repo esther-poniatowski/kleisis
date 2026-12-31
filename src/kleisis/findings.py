@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePath, PurePosixPath
 
@@ -244,22 +246,52 @@ def link(reference: str) -> str:
     return f"link:{reference}"
 
 
-def relocate(finding: Finding, roots: Sequence[tuple[Path, PurePosixPath]]) -> Finding:
-    """Map an absolute subject below one of ``roots`` to the repository path of that root.
+_message_roots: ContextVar[tuple[tuple[Path, PurePosixPath], ...]] = ContextVar(
+    "message_roots", default=()
+)
+
+
+@contextmanager
+def reporting_paths(roots: Sequence[tuple[Path, PurePosixPath]]) -> Iterator[None]:
+    """Make the current roots available while a command formats its diagnostics."""
+    token = _message_roots.set((*roots, *_message_roots.get()))
+    try:
+        yield
+    finally:
+        _message_roots.reset(token)
+
+
+def _relocate_path(path: PurePath, roots: Sequence[tuple[Path, PurePosixPath]]) -> PurePath:
+    """Map an absolute path below one of ``roots`` to the repository path of that root.
 
     Each root pairs a resolved directory with its repository path; the first root containing
-    the subject applies, so a nested root must precede its parent. Only the parent of the
-    subject is resolved, so that a subject that is itself a link keeps its own name.
+    the path applies, so a nested root must precede its parent. Only the parent of the
+    path is resolved, so that a link keeps its own name.
     """
-    subject = finding.subject
-    if subject is None or not subject.is_absolute():
-        return finding
-    resolved = Path(subject).parent.resolve() / subject.name
+    if not path.is_absolute():
+        return path
+    resolved = Path(path).parent.resolve() / path.name
     for base, target in roots:
         if resolved.is_relative_to(base):
             relative = PurePosixPath(resolved.relative_to(base).as_posix())
-            return replace(finding, subject=target / relative)
-    return finding
+            return target / relative
+    return path
+
+
+def reported_path(path: PurePath) -> str:
+    """Name a file in a message, retaining the caller's spelling outside a command."""
+    roots = _message_roots.get()
+    if not roots:
+        return str(path)
+    relative = _relocate_path(path, roots)
+    return relative.as_posix() if not relative.is_absolute() else "."
+
+
+def relocate(finding: Finding, roots: Sequence[tuple[Path, PurePosixPath]]) -> Finding:
+    """Relocate the subject without changing the locus or discriminator."""
+    if finding.subject is None:
+        return finding
+    return replace(finding, subject=_relocate_path(finding.subject, roots))
 
 
 def complete(finding: Finding, record_path: PurePosixPath) -> Finding:

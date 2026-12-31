@@ -24,6 +24,7 @@ from kleisis.findings import (
     SCHEMA_UNREADABLE,
     link,
     pointer,
+    reported_path,
 )
 
 _URI = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
@@ -64,7 +65,7 @@ def _document(path: Path) -> Any:
         return load_document(path)
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise ReferenceError(
-            f"cannot read schema {path}: {exc}", rule=SCHEMA_UNREADABLE, subject=path
+            f"cannot read schema {reported_path(path)}: {exc}", rule=SCHEMA_UNREADABLE, subject=path
         ) from exc
 
 
@@ -135,6 +136,9 @@ def _find_anchor(document: Any, anchor: str, reference: str) -> Any:
 
 
 def _label(source: SchemaSource, path: Path) -> str:
+    name = reported_path(path)
+    if name != str(path):
+        return name
     root = source.root.resolve()
     relative = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
     return f"{relative} in dependency {source.name}" if source.name else relative
@@ -243,7 +247,7 @@ def _validate_reference_chains(
                 )
             else:
                 raise ReferenceError(
-                    f"$ref chain from {path} exceeds {_MAX_REFERENCE_CHAIN} steps",
+                    f"$ref chain from {reported_path(path)} exceeds {_MAX_REFERENCE_CHAIN} steps",
                     rule=REFERENCE_CHAIN_TOO_LONG,
                     subject=path,
                     locus=link(schema["$ref"]),
@@ -284,14 +288,14 @@ def source_closure(
             root = source.root.resolve()
             if not path.is_relative_to(root):
                 raise ReferenceError(
-                    f"schema target leaves its source: {path}",
+                    f"schema target leaves its source: {written or reported_path(path)}",
                     rule=REFERENCE_LEAVES_SOURCE,
                     subject=subject,
                     locus=locus,
                 )
             if not path.is_file() or path.is_symlink():
                 raise ReferenceError(
-                    f"schema target is not a regular source file: {path}",
+                    f"schema target is not a regular source file: {reported_path(path)}",
                     rule=REFERENCE_TARGET_ABSENT,
                     subject=subject,
                     locus=locus,
@@ -329,7 +333,7 @@ def source_closure(
                 target = _resolve_file(path, location)
                 if not target.is_relative_to(root):
                     raise ReferenceError(
-                        f"schema target leaves its source: {target}",
+                        f"schema target leaves its source: {reference}",
                         rule=REFERENCE_LEAVES_SOURCE,
                         subject=path,
                         locus=link(reference),

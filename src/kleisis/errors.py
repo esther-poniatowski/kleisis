@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import ClassVar
 
 from kleisis.findings import (
@@ -15,7 +15,16 @@ from kleisis.findings import (
     SOURCE_UNAVAILABLE,
     Finding,
     Rule,
+    reported_path,
 )
+
+
+def report_os_error(error: OSError) -> None:
+    """Relocate both filenames before the OS error is formatted or wrapped."""
+    if error.filename is not None:
+        error.filename = reported_path(Path(error.filename))
+    if error.filename2 is not None:
+        error.filename2 = reported_path(Path(error.filename2))
 
 
 class SchemaClosureError(Exception):

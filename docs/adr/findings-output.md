@@ -54,7 +54,7 @@ An entrypoint that designates no regular file is reported with `reference/target
 
 ### Subject and locus
 
-The resource of a result is `path:<path>`, relative to the root of the consumer repository. The service relocates each staging path to that root:
+The resource of a result is `path:<path>`, relative to the root of the consumer repository. Messages name files and folders by the same repository-relative paths as resources (amended on 2026-12-31). The service relocates each staging path to that root:
 
 - a file of the candidate repository keeps its repository path;
 - a file of a dependency source is reported at the path where the closure materializes it, `<resources>/<dependency>/<path>`. This holds even when the failure prevents the materialization, so the identity does not depend on the progress of the run;

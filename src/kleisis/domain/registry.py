@@ -34,6 +34,7 @@ from kleisis.findings import (
     KeyPath,
     Rule,
     pointer,
+    reported_path,
 )
 
 
@@ -59,15 +60,21 @@ def _load_mapping(path: Path, rule: Rule) -> dict[str, Any]:
     try:
         value = load_document(path)
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
-        raise RegistryError(f"cannot read {path}: {exc}", rule=rule, subject=path) from exc
+        raise RegistryError(
+            f"cannot read {reported_path(path)}: {exc}", rule=rule, subject=path
+        ) from exc
     except (KeyError, IndexError) as exc:
         # The constructors of PyYAML raise these on a malformed tagged scalar, such as
         # `!!bool maybe`, instead of a YAMLError.
         raise RegistryError(
-            f"cannot read {path}: malformed tagged scalar ({exc!r})", rule=rule, subject=path
+            f"cannot read {reported_path(path)}: malformed tagged scalar ({exc!r})",
+            rule=rule,
+            subject=path,
         ) from exc
     if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
-        raise RegistryError(f"{path} must contain a mapping", rule=rule, subject=path)
+        raise RegistryError(
+            f"{reported_path(path)} must contain a mapping", rule=rule, subject=path
+        )
     return cast(dict[str, Any], value)
 
 
@@ -85,7 +92,7 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
         return None
     if not isinstance(properties, dict) or binding not in properties:
         raise RegistryError(
-            f"{path} requires {binding} but has no {binding} property mapping",
+            f"{reported_path(path)} requires {binding} but has no {binding} property mapping",
             rule=CONTRACT_BINDING,
             subject=path,
             locus=pointer("properties", binding),
@@ -93,7 +100,7 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
     declared = properties[binding]
     if not isinstance(declared, dict):
         raise RegistryError(
-            f"{path} has an invalid {binding} property mapping",
+            f"{reported_path(path)} has an invalid {binding} property mapping",
             rule=CONTRACT_BINDING,
             subject=path,
             locus=pointer("properties", binding),
@@ -101,14 +108,14 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
     identifier = declared.get("const")
     if not isinstance(identifier, str) or not identifier.strip():
         raise RegistryError(
-            f"{path} has no non-empty properties.{binding}.const",
+            f"{reported_path(path)} has no non-empty properties.{binding}.const",
             rule=CONTRACT_BINDING,
             subject=path,
             locus=binding_locus(binding),
         )
     if not is_contract_identifier(identifier):
         raise RegistryError(
-            f"{path} binds {identifier!r}, which is no contract identifier: "
+            f"{reported_path(path)} binds {identifier!r}, which is no contract identifier: "
             "write <namespace>:<name>@<version>",
             rule=CONTRACT_IDENTIFIER,
             subject=path,
@@ -116,7 +123,7 @@ def schema_identifier(path: Path, binding: str = DEFAULT_BINDING) -> str | None:
         )
     if not requires_property:
         raise RegistryError(
-            f"{path} does not require {binding} at the root",
+            f"{reported_path(path)} does not require {binding} at the root",
             rule=CONTRACT_BINDING,
             subject=path,
             locus=pointer("required"),
@@ -134,7 +141,7 @@ def discover_owned_schemas(
     """
     if not schema_root.is_dir():
         raise RegistryError(
-            f"owned schema directory is absent: {schema_root}",
+            f"owned schema directory is absent: {reported_path(schema_root)}",
             rule=PATH_ABSENT,
             locus=pointer("paths", "owned_schemas"),
         )
@@ -170,13 +177,15 @@ def candidate_schemas(
 def _registry_paths(path: Path, value: object, field_name: str) -> dict[str, PurePosixPath]:
     if not isinstance(value, dict):
         raise RegistryError(
-            f"{path} must contain a {field_name} mapping", subject=path, locus=pointer(field_name)
+            f"{reported_path(path)} must contain a {field_name} mapping",
+            subject=path,
+            locus=pointer(field_name),
         )
     result: dict[str, PurePosixPath] = {}
     for key, target in value.items():
         if not isinstance(key, str) or not key:
             raise RegistryError(
-                f"{path} contains an invalid {field_name} key",
+                f"{reported_path(path)} contains an invalid {field_name} key",
                 subject=path,
                 locus=pointer(field_name),
             )
@@ -206,25 +215,27 @@ def _registry_version(path: Path, root: dict[str, Any]) -> tuple[int, set[str]]:
     if "_schema" in root:
         if "schema_version" in root:
             raise RegistryError(
-                f"{path} declares both _schema and schema_version; {expected} alone",
+                f"{reported_path(path)} declares both _schema and schema_version; {expected} alone",
                 subject=path,
                 locus=pointer("schema_version"),
             )
         if root["_schema"] != REGISTRY_FORMAT:
             raise RegistryError(
-                f"{path} declares _schema {root['_schema']!r}; {expected}",
+                f"{reported_path(path)} declares _schema {root['_schema']!r}; {expected}",
                 subject=path,
                 locus=pointer("_schema"),
             )
         return 2, _REGISTRY_FIELDS
     if "schema_version" not in root:
         raise RegistryError(
-            f"{path} declares no _schema; {expected}", subject=path, locus=pointer("_schema")
+            f"{reported_path(path)} declares no _schema; {expected}",
+            subject=path,
+            locus=pointer("_schema"),
         )
     version = root["schema_version"]
     if type(version) is not int or version not in _LEGACY_REGISTRY_FIELDS:
         raise RegistryError(
-            f"{path} declares an unsupported schema_version {version!r}; {expected}",
+            f"{reported_path(path)} declares an unsupported schema_version {version!r}; {expected}",
             subject=path,
             locus=pointer("schema_version"),
         )
@@ -236,7 +247,8 @@ def _require_identifiers(path: Path, identifiers: Iterable[str], field_name: str
     for identifier in identifiers:
         if not is_contract_identifier(identifier):
             raise RegistryError(
-                f"{path} {field_name} holds {identifier!r}, which is no contract identifier: "
+                f"{reported_path(path)} {field_name} holds {identifier!r}, "
+                "which is no contract identifier: "
                 "write <namespace>:<name>@<version>",
                 rule=CONTRACT_IDENTIFIER,
                 subject=path,
@@ -250,7 +262,9 @@ def load_registry(path: Path) -> Registry:
     version, fields = _registry_version(path, root)
     unknown = sorted(set(root) - fields)
     if unknown:
-        raise RegistryError(f"{path} contains unknown fields: {', '.join(unknown)}", subject=path)
+        raise RegistryError(
+            f"{reported_path(path)} contains unknown fields: {', '.join(unknown)}", subject=path
+        )
     schemas = _registry_paths(path, root.get("schemas"), "schemas")
     _require_identifiers(path, schemas, "schemas")
     raw_exports = root.get("exports", [])
@@ -258,7 +272,7 @@ def load_registry(path: Path) -> Registry:
         isinstance(identifier, str) and identifier for identifier in raw_exports
     ):
         raise RegistryError(
-            f"{path} exports must be a sequence of identifiers",
+            f"{reported_path(path)} exports must be a sequence of identifiers",
             subject=path,
             locus=pointer("exports"),
         )
@@ -266,12 +280,14 @@ def load_registry(path: Path) -> Registry:
     _require_identifiers(path, exports, "exports")
     if len(exports) != len(set(exports)):
         raise RegistryError(
-            f"{path} exports contains duplicates", subject=path, locus=pointer("exports")
+            f"{reported_path(path)} exports contains duplicates",
+            subject=path,
+            locus=pointer("exports"),
         )
     missing = sorted(set(exports) - set(schemas))
     if missing:
         raise RegistryError(
-            f"{path} exports identifiers absent from schemas: {', '.join(missing)}",
+            f"{reported_path(path)} exports identifiers absent from schemas: {', '.join(missing)}",
             subject=path,
             locus=pointer("exports"),
         )
@@ -282,7 +298,8 @@ def load_registry(path: Path) -> Registry:
         relative = sorted(uri for uri in resources if not is_absolute_uri(uri))
         if relative:
             raise RegistryError(
-                f"{path} resources keys must be absolute URIs: {', '.join(relative)}",
+                f"{reported_path(path)} resources keys must be absolute URIs: "
+                f"{', '.join(relative)}",
                 subject=path,
                 locus=pointer("resources"),
             )
@@ -299,13 +316,16 @@ def _registry_keywords(path: Path, value: object) -> dict[str, str]:
     """Return the keywords of a registry, each named `x-<words>` with a non-empty description."""
     if not isinstance(value, dict):
         raise RegistryError(
-            f"{path} must contain a keywords mapping", subject=path, locus=pointer("keywords")
+            f"{reported_path(path)} must contain a keywords mapping",
+            subject=path,
+            locus=pointer("keywords"),
         )
     for name, description in value.items():
         valid_name = isinstance(name, str) and KEYWORD.fullmatch(name) is not None
         if not valid_name or not isinstance(description, str) or not description.strip():
             raise RegistryError(
-                f"{path} keywords holds {name!r}, which must be named x-<words> and described",
+                f"{reported_path(path)} keywords holds {name!r}, "
+                "which must be named x-<words> and described",
                 subject=path,
                 locus=pointer("keywords", str(name)),
             )

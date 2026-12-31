@@ -44,7 +44,14 @@ from kleisis.domain.models import (
 )
 from kleisis.domain.references import is_absolute_uri
 from kleisis.errors import RecordError
-from kleisis.findings import CONTRACT_IDENTIFIER, RECORD_UNREADABLE, KeyPath, Rule, pointer
+from kleisis.findings import (
+    CONTRACT_IDENTIFIER,
+    RECORD_UNREADABLE,
+    KeyPath,
+    Rule,
+    pointer,
+    reported_path,
+)
 
 RECORD_FORMAT = "kleisis:configuration@3"
 """The current format identifier of the configuration, which a message asks a reader to write."""
@@ -163,7 +170,9 @@ def load_resource_record(path: Path) -> ResourceRecord:
         ) from exc
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise RecordError(
-            f"cannot read the configuration {path}: {exc}", rule=RECORD_UNREADABLE, subject=path
+            f"cannot read the configuration {reported_path(path)}: {exc}",
+            rule=RECORD_UNREADABLE,
+            subject=path,
         ) from exc
     try:
         return _resource_record(raw)

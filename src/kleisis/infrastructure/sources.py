@@ -31,7 +31,8 @@ from kleisis.domain.models import (
     Source,
     SourcePolicy,
 )
-from kleisis.errors import SourceError
+from kleisis.errors import SourceError, report_os_error
+from kleisis.findings import reported_path
 
 _MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
 _MAX_EXPANDED_BYTES = 256 * 1024 * 1024
@@ -489,11 +490,15 @@ def _run_git(
             timeout=timeout,
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, OSError):
+            report_os_error(exc)
         detail = (
             exc.stderr.strip()
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr
             else str(exc)
         )
+        # Git supplies its working directory in free-form stderr, without a filename field.
+        detail = detail.replace(str(cwd), reported_path(cwd))
         message = f"Git source acquisition failed: {detail}"
         if network and _is_transient_git_failure(exc):
             raise _TransientFailure(message) from exc
@@ -543,7 +548,7 @@ def _acquire_git(
             "--literal-pathspecs",
             "archive",
             "--format=tar",
-            f"--output={archive}",
+            f"--output=../{archive.name}",
             "FETCH_HEAD",
             *(root.as_posix() for root in source.archive_roots),
         ],

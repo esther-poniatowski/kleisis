@@ -18,7 +18,7 @@ from pathlib import Path
 from kleisis.contracts import parse_contract_identifier
 from kleisis.domain.models import SchemaConvention
 from kleisis.domain.registry import candidate_schemas, schema_identifier
-from kleisis.findings import SCHEMA_FILE_NAME, Finding, pointer
+from kleisis.findings import SCHEMA_FILE_NAME, Finding, pointer, reported_path
 
 PLACEHOLDERS = ("namespace", "name", "version")
 """The placeholders of a pattern, each the part of a contract identifier that it renders."""
@@ -119,7 +119,8 @@ def name_finding(
         return Finding(
             rule=SCHEMA_FILE_NAME,
             message=(
-                f"{relative} binds no contract, so its name must follow {pattern}{suffix}, "
+                f"{reported_path(path)} binds no contract, so its name must follow "
+                f"{pattern}{suffix}, "
                 "with a version counter of its own and an optional role"
             ),
             subject=path,
@@ -131,7 +132,7 @@ def name_finding(
     return Finding(
         rule=SCHEMA_FILE_NAME,
         message=(
-            f"{relative} binds {identifier}, so its name must be "
+            f"{reported_path(path)} binds {identifier}, so its name must be "
             f"{render(pattern, identifier)}{suffix}, with an optional role before the suffix"
         ),
         subject=path,

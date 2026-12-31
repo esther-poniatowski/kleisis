@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from kleisis.errors import DriftError, RegistryError
-from kleisis.findings import SCHEMA_LINK
+from kleisis.findings import SCHEMA_LINK, reported_path
 
 
 def digest(path: Path) -> str:
@@ -19,7 +19,7 @@ def copy_file(source: Path, target: Path) -> None:
     """Copy one regular file without following a symbolic link."""
     if source.is_symlink() or not source.is_file():
         raise RegistryError(
-            f"materialized target is not a regular file: {source}",
+            f"materialized target is not a regular file: {reported_path(source)}",
             rule=SCHEMA_LINK,
             subject=source,
         )
@@ -32,7 +32,7 @@ def copy_tree(source: Path, target: Path) -> None:
     for path in sorted(source.rglob("*")):
         if path.is_symlink():
             raise RegistryError(
-                f"schema source tree contains a symbolic link: {path}",
+                f"schema source tree contains a symbolic link: {reported_path(path)}",
                 rule=SCHEMA_LINK,
                 subject=path,
             )
@@ -44,13 +44,15 @@ def tree_manifest(root: Path) -> dict[str, str]:
     """Map every generated file to its digest."""
     if not root.is_dir():
         raise DriftError(
-            f"generated resource directory is absent: {root}", subject=root, folder=True
+            f"generated resource directory is absent: {reported_path(root)}",
+            subject=root,
+            folder=True,
         )
     result: dict[str, str] = {}
     for path in sorted(root.rglob("*")):
         if path.is_symlink():
             raise DriftError(
-                f"generated resource directory contains a symbolic link: {path}",
+                f"generated resource directory contains a symbolic link: {reported_path(path)}",
                 subject=root,
                 folder=True,
             )
