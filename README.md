@@ -25,14 +25,17 @@ conda env create --solver libmamba -f environment.yml
 
 ## Configuration
 
-The resources of the consumer are recorded in the configuration `kleisis.yml`, which governs four inputs:
+The resources of the consumer are recorded in the configuration `kleisis.yml`, which governs these inputs:
 
 - repository paths;
+- names of the schema files and of their binding;
 - owned exports;
 - exact external dependencies;
-- declared child projects.
+- declared child projects;
+- declared keywords;
+- policy of the network operations.
 
-In the template below, the two required paths are declared, and one contract is selected from an exact Git state. Replace the example paths with those of the consumer, and the example commit with the required source commit:
+In the template below, the two required paths are declared, and one contract is selected from an exact Git state. Replace the example paths and the example export with those of the consumer, and the example dependency with the required source, commit and contracts:
 
 ```yaml
 _schema: kleisis:configuration@3
@@ -58,17 +61,17 @@ dependencies:
       - geonexus:project@1
 ```
 
-The format of the configuration must be declared in the key `_schema` of the file. The current format is declared as `_schema: kleisis:configuration@3`. A configuration of the former formats `kleisis:configuration@2` and `kleisis:configuration@1` can still be read unchanged. Format 2 lacks the key `sources.retry`, and format 1 also lacks the key `schemas.file_name`. When the key `_schema` is absent or holds another value, or when the retired key `format_version` is present, each command stops with status 2, and the value to write is named in the message. The three formats are published under absolute `$id` values, in the schemas of [format 3](specs/schemas/configuration.v3.schema.json), [format 2](specs/schemas/configuration.v2.schema.json) and [format 1](specs/schemas/configuration.v1.schema.json).
+The format of the configuration must be declared in the key `_schema` of the file. The current format is declared as `_schema: kleisis:configuration@3`. A configuration of the former formats `kleisis:configuration@2` and `kleisis:configuration@1` can still be read unchanged. Format 2 lacks the section `sources`, and format 1 also lacks the key `schemas.file_name`. When the key `_schema` is absent or holds another value, or when the retired key `format_version` is present, each command stops with status 2, and the value to write is named in the message. The three formats are published under absolute `$id` values, in the schemas of [format 3](specs/schemas/configuration.v3.schema.json), [format 2](specs/schemas/configuration.v2.schema.json) and [format 1](specs/schemas/configuration.v1.schema.json).
 
-Unless it is named by the option `--config`, the configuration must be in one of three places below the root: `kleisis.yml`, `.config/kleisis.yml` or `config/kleisis.yml`. It is found there through [Hodegos](https://github.com/esther-poniatowski/hodegos), and these places are stated in the [specification of Hodegos](https://github.com/esther-poniatowski/hodegos/blob/main/docs/specification.md#the-places-of-a-folder). When two places hold a configuration, the command stops with status 2. The table `[tool.kleisis]` of `pyproject.toml` is not read. A configuration kept in another folder, such as `shared/`, must be named by the option `--config`, described in [Commands](#commands).
+Unless it is named by the option `--config`, the configuration must be in one of three places below the root: `kleisis.yml`, `.config/kleisis.yml` or `config/kleisis.yml`. It is found there through [Hodegos](https://github.com/esther-poniatowski/hodegos), and these places are stated in the [specification of Hodegos](https://github.com/esther-poniatowski/hodegos/blob/main/docs/specification.md#the-places-of-a-folder). When two of these places hold a configuration and the option `--config` names none, the command stops with status 2. The table `[tool.kleisis]` of `pyproject.toml` is not read. A configuration kept in another folder, such as `shared/`, must be named by the option `--config`, described in [Commands](#commands).
 
 The configuration replaces the former resource record `specs/schema-resources.yml`, of format `kleisis:schema-resources@2`. No folder of the consumer is assumed any longer, so an upgraded record must declare its two paths. The upgrade takes three edits:
 
 - move the file to one of the three places;
-- write `_schema: kleisis:configuration@3`;
+- write `_schema: kleisis:configuration@3`, and delete the key `format_version` if present;
 - write `paths.owned_schemas` and `paths.registry`, whose former defaults were `specs/schemas` and `specs/schema-registry.yml`.
 
-A record of format 1 kept its resources in `.schema-resources`. To keep that folder, also write `paths.resources: .schema-resources` in the upgraded record.
+In a record of the earlier format `kleisis:schema-resources@1`, the resources were kept in `.schema-resources` by default. To keep that folder, also write `paths.resources: .schema-resources` in the upgraded record.
 
 Each dependency identifier must be in lower kebab-case. The web address of each source must start with `https://` and contain no authentication data. A Git source must also name a full lowercase commit, whereas an artifact source must declare its source commit and a 256-bit digest.
 
@@ -80,7 +83,7 @@ The value is sent by Git with each request. For a GitHub repository, the header 
 export GITHUB_AUTHORIZATION="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
 ```
 
-A `Bearer` header is rejected by GitHub over Git. Then, Git prompts for a user name.
+A `Bearer` header is rejected by GitHub over Git. The fetch then fails, since the prompt of Git for a user name is disabled by Kleisis.
 
 Git is run without the configuration of the machine, so that the fetched state cannot be changed by a setting such as `url.<base>.insteadOf`. Only the proxy settings are kept: `http.proxy` and the other `http.proxy*` keys, with their forms for one address, and the `credential.<address>.*` keys whose address names the host and the port of a proxy. These settings are read from every scope outside the repository, so the source can still be reached from a host that authenticates to its proxy through the configuration of Git.
 
@@ -88,7 +91,7 @@ A Git archive can be restricted by the optional list `archive_roots` to the repo
 
 A file named by an absolute reference can also be supplied by a dependency. An absolute `$ref` is compared with each `$id` as an exact string, and any URI scheme is accepted. When that `$id` is declared by no file of the referring source, it is looked up in the `resources` maps of the declared dependency registries, in declaration order. The mapped file and its closure are then materialized like a selected contract.
 
-A dependency may select no contract, by an empty or absent `contracts` list. Such a dependency supplies only the `resources` map of its registry. For example, the addressing primitives, cited by absolute `$id`, are supplied by such a dependency:
+A dependency may select no contract, by an empty or absent `contracts` list. From such a dependency, only the `resources` map and the declared keywords of its registry are used. For example, the addressing primitives, cited by absolute `$id`, are supplied by such a dependency:
 
 ```yaml
   - id: anagraphe
@@ -114,7 +117,7 @@ Resources can also be selected from a dependency by their absolute `$id`, in its
 
 A vault-rooted `$ref`, which starts with `/`, is resolved by Ekphrasis from the root of the consumer vault, not from the root of the source of its file. Therefore, a vault-rooted `$ref` must not appear in a file of an export closure or in a materialized file. An export closure holds the files reached from the exports and from the owned files mapped by `resources`. For a reference across sources, an absolute `$id` must be used instead. A vault-rooted `$ref` is still admitted in an owned file outside every export closure.
 
-Only regular files and directories are taken from tar archives. A link with a valid member path is omitted, while an invalid member path still invalidates the archive. In retained ZIP artifacts, symbolic links are rejected. Therefore, a selected registry or schema supplied only through a link remains absent and fails validation.
+Only regular files and directories are taken from tar archives. A link with a valid member path is omitted, while an invalid member path or a member of another kind still invalidates the archive. Therefore, a selected registry or schema supplied only through a link remains absent and fails validation. A retained ZIP artifact that contains a symbolic link is rejected.
 
 Four repository-relative paths are named in the key `paths`. The folder of the owned schemas and the registry are content of the consumer, so they must be declared in the configuration. The two others hold the state of Kleisis, and are optional, with the defaults below:
 
@@ -126,7 +129,7 @@ paths:
   resources: .kleisis/resources
 ```
 
-The state folder, set by the key `state`, holds the resource directory by default, the stage of a materialization run, and the journal and backups of a publication while it runs. When the key `state` is set without the key `resources`, the resource directory is `<state>/resources`. When the key `resources` is set, the resource directory is the folder named by this key, wherever the state folder lies.
+The state folder, set by the key `state`, holds the resource directory by default, the stage of a materialization run, and the journal and backups of a publication while it runs. These contents are written by Kleisis alone. When the key `state` is set without the key `resources`, the resource directory is `<state>/resources`. When the key `resources` is set, the resource directory is the folder named by this key, wherever the state folder lies.
 
 Keep the state folder and the resource directory disjoint from these source and control paths:
 
@@ -145,7 +148,7 @@ schemas:
   binding: _schema
 ```
 
-A suffix must open with a dot and hold no path separator. A binding must be a property name of letters, digits, `_` and `-`. The convention of a dependency may differ from that of the consumer, so the binding of its contracts can be named in the dependency entry, in the key `binding`. This key defaults to `_schema`.
+A suffix must open with a dot and hold no path separator. A binding must be a property name of letters, digits, `_` and `-` that starts with a letter or `_`. The convention of a dependency may differ from that of the consumer, so the binding of its contracts can be named in the dependency entry, in the key `binding`. This key defaults to `_schema`.
 
 ### Names of schema files
 
@@ -180,7 +183,7 @@ These declarations are written into the generated registry of the owner. The key
 - each keyword must have one declaring source among the configuration and the registries of the dependencies;
 - each `x-` keyword used by an owned schema at a position of a schema must be declared by one of these sources.
 
-A key of `properties`, or of another map of schemas, names a property and not a keyword. The value of a keyword outside JSON Schema, such as `const` or an `x-` keyword, is data, and is not searched. A materialized schema is checked in the repository that owns it.
+A key of `properties`, or of another map of schemas, names a property and not a keyword. The value of a keyword that holds no schema, such as `const` or an `x-` keyword, is data, and is not searched. A materialized schema is checked in the repository that owns it.
 
 ### Retry of sources
 
@@ -209,7 +212,7 @@ All these defaults apply to a configuration of format 1 or 2.
 
 The number of attempts and the waits between them are set in the key `retry`. The wait after the first failed attempt lasts `first_wait_seconds`. Each later wait is the previous wait multiplied by `wait_factor`, so the waits last 2 and then 4 seconds by default. The value of the key `attempts` must be an integer of at least 1, and the value 1 disables the retry. The value of `first_wait_seconds` must be a number of at least 0, and that of `wait_factor` a number of at least 1.
 
-The duration of each attempt is bounded by the key `timeout`, whether or not the attempt is repeated. Each Git fetch is bounded by the key `git_seconds`, and each artifact download by the key `download_seconds`, from the start of the request to the last byte read. Therefore, the network operations of one source last at most `attempts * limit` seconds, besides the waits between them, with `git_seconds` as `limit` for a Git source and `download_seconds` for an artifact source. Each blocking step of a download receives the time left before the deadline:
+The duration of each attempt is bounded by the key `timeout`, whether or not the attempt is repeated. Each Git fetch is bounded by the key `git_seconds`, and each artifact download by the key `download_seconds`, from the start of the request to the last byte read. Therefore, the network operations of one source last at most `attempts * limit` seconds, besides the waits between them and the name resolution of a download, with `git_seconds` as `limit` for a Git source and `download_seconds` for an artifact source. Each blocking step of a download receives the time left before the deadline:
 
 - the connection to the host, or to the proxy selected by a proxy variable, and its tunnel;
 - the TLS handshake;
@@ -232,9 +235,9 @@ Each command works on one root, the consumer repository. The root is named by th
 
 A configuration that lies outside its three places must be named by the option `-c`, `--config PATH`. The path is read from the current folder, and must lie below the root, since the outputs of the root are named in the configuration.
 
-The exit status is 0 on success, and 1 when the build, the validation or the check fails. The status is 2 on a usage error, on an absent, unreadable or invalid configuration, and on a SARIF log that cannot be written. Each fault of the configuration, its format included, gives status 2. The version is printed by the option `-v`, `--version`.
+The exit status is 0 on success, and 1 when the build, the validation or the check fails. The status is 2 on a usage error, on an absent, unreadable or invalid configuration, and on a SARIF log that cannot be written. Each fault in the structure, the values or the paths of the configuration, its format included, gives status 2. An export without an owned contract, or an absent required child, fails the build with status 1. The version is printed by the option `-v`, `--version`.
 
-With the option `--format sarif` of the commands `validate` and `check`, a SARIF 2.1.0 log is written on standard output, in the findings profile of the gate Elenchos. The build stops at its first failure, so the log holds one result for that failure, or one per item when the failure lists several; `check` adds one result per generated output that differs. After a successful run, the log holds no result. The line on standard error and the exit status stay unchanged.
+With the option `--format sarif` of the commands `validate` and `check`, a SARIF 2.1.0 log is written on standard output, in the findings profile of the gate Elenchos. The build stops at its first failure, so the log holds one result for that failure, or one per item when the failure lists several. After a completed build, the log of the command `check` holds one result per generated output that differs. After a successful run, the log holds no result. The line on standard error and the exit status stay unchanged.
 
 The completeness of the run is also stated in the log. A run stopped at its first failure, or by an operating-system error, is declared in the log as a failed invocation, with the reason for the stop in its notification. An operating-system error yields no result.
 
@@ -253,7 +256,7 @@ Each command also fails, naming the dependency or the URI, in these cases:
 
 - a selected resource is mapped to no file by the registry of its dependency, or to a file that declares another `$id`;
 - no contract is selected from a dependency, and its registry is a legacy registry of `schema_version: 1`;
-- a dependency selects no contract and no resource, and no reference of the closure reaches any of its resources.
+- no contract and no resource is selected from a dependency, none of its resources is reached by a reference of the closure, and none of its keywords is used by an owned schema.
 
 Finally, each command fails, naming the file and the reference, when a vault-rooted `$ref` appears in a file of an export closure or in a materialized file.
 
@@ -261,7 +264,7 @@ With these commands, the closure is validated through the resolver of Kleisis. T
 
 ## Generated state
 
-Two consumer outputs and one receipt are written by the materialization command. Their default paths are shown in this table:
+Two consumer outputs and one receipt are written by the materialization command. The table shows the default paths of the resources and of the receipt, and the path of the registry declared in the [configuration template](#configuration):
 
 | Output | Version-control status | Function |
 | --- | --- | --- |
@@ -271,7 +274,7 @@ Two consumer outputs and one receipt are written by the materialization command.
 
 The state folder `.kleisis/` must be excluded from version control by the consumer. While the materialization command runs, the state folder also holds its stage `stage-<random>/`, and during the publication the journal `transaction.json` and one backup of each output. All three are deleted when the command ends, except after a failed rollback: the journal and the backups are then kept, so that the outputs can be recovered by a later run. A stage left by a crash is deleted by the next materialization, after the recovery of any journal. For the check and validation commands, the stage is in the system temporary folder, and nothing is written in the repository.
 
-Each materialized file is named in the registry by its repository path. Therefore, when the configuration omits `paths.resources`, the registry changes at the first materialization with format 2, since the files move from `.schema-resources/` to `.kleisis/resources/`. The former directory `.schema-resources/` is then no longer read or written, and can be deleted.
+Each materialized file is named in the registry by its repository path. Therefore, when a record of format `kleisis:schema-resources@1` without the key `paths.resources` is upgraded, the registry changes at the next materialization, since the materialized files move from `.schema-resources/` to `.kleisis/resources/`. The former directory `.schema-resources/` is then no longer read or written, and can be deleted.
 
 The journal of an earlier release was left at the root, as `.kleisis-transaction.json` or `.schema-closure-transaction.json`, with each backup beside its output. Such a journal is still recovered by the materialization command before the build, including a journal that names the resources at `.schema-resources/`. Publication cannot start while any journal exists, at the current place or a former one.
 
@@ -301,7 +304,7 @@ projects:
 
 The path of the generated registry of the child must be given in the key `registry`, relative to the child, as declared in the configuration of the child.
 
-Each child registry and dependency closure is treated by the materialization command as immutable input. These invalid states are rejected by the parent:
+Each child registry and dependency closure is treated as immutable input by the three commands. These invalid states are rejected by the parent:
 
 - an absent required child checkout or registry;
 - an export absent from the child `schemas` entries;
@@ -318,7 +321,7 @@ Each child `resources` entry is imported under the child path, unless its `$id` 
 
 The public interface of Kleisis is formed by two Python modules and one TypeScript package, and the other modules may change in any release:
 
-- The module `kleisis.registry` reads a generated registry: the function `read_registry(path)` returns its `schemas`, `exports` and `resources`, or raises `RegistryError`, with the rule broken named in its findings.
+- The module `kleisis.registry` reads a generated registry: the function `read_registry(path)` returns its `schemas`, `exports`, `resources` and `keywords`, with its layout version, or raises `RegistryError`, with the rule broken named in its findings.
 - The module `kleisis.contracts` checks and parses a contract identifier, `<namespace>:<name>@<version>`.
 - The package [`@kleisis/registry`](packages/registry/README.md) reads a generated registry in TypeScript, with the verdicts of `kleisis.registry`, and checks a contract identifier.
 
